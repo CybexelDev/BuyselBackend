@@ -5548,7 +5548,7 @@ class AgentContactDeleteAPIView(APIView):
         })
 
         
-class ChangePasswordAPIView(APIView):
+class   ChangePasswordAPIView(APIView):
     authentication_classes = [AgentJWTAuthentication]
     permission_classes = [IsAuthenticated]
 

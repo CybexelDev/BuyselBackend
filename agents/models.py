@@ -1237,6 +1237,8 @@ class AgentProperty(models.Model):
     # ============================================================
 
     def has_active_subscription(self):
+        if not self.agent_id:
+            return False
 
         today = timezone.now().date()
 

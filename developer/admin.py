@@ -100,6 +100,7 @@ admin.site.register(Purpose)
 admin.site.register(Userplan)
 # admin.site.register(Userupgrade)
 admin.site.register(Promotion)
+admin.site.register(UserProfile)
 admin.site.register(PromotionExtra)
 admin.site.register(ElitePlan)
 admin.site.register(AgentPlan)
@@ -116,8 +117,12 @@ admin.site.register(Subscription)
 admin.site.register(SinglePropertyPackage)
 admin.site.register(ReelPurchaseNotification)
 admin.site.register(AdvertisementRequestNotification)
-
-
+admin.site.register(ExpiredPropertyFeature)
+admin.site.register(ExpiredAgentProperty)
+admin.site.register(ExpiredAgentPropertyFieldValue)
+admin.site.register(ExpiredAgentPropertyImage)
+admin.site.register(ExpiredAgentPropertyLandmark)
+admin.site.register(PropertyVideo)
 
 @admin.register(AdvertisementPackage)
 class AdvertisementPackageAdmin(admin.ModelAdmin):

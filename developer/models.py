@@ -3112,6 +3112,40 @@ class PropertyImage(models.Model):
         return "Property Image"
 
 
+class PropertyVideo(models.Model):
+
+    property = models.ForeignKey(
+        Property,
+        on_delete=models.CASCADE,
+        related_name="videos",
+        null=True,
+        blank=True
+    )
+
+    expired_property = models.ForeignKey(
+        "ExpiredProperty",
+        on_delete=models.CASCADE,
+        related_name="videos",
+        null=True,
+        blank=True
+    )
+
+    video = CloudinaryField(
+        "video",
+        resource_type="video",
+        folder="properties/videos"
+    )
+
+    created_at = models.DateTimeField(
+        default=timezone.now
+    )
+
+    def __str__(self):
+        if self.property:
+            return f"Video - {self.property.property_code}"
+        return f"Expired Property Video - {self.pk}"
+
+
 class ExpiredProperty(models.Model):
 
     id = models.UUIDField(

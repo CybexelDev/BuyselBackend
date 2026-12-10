@@ -2198,6 +2198,7 @@
         initializeExpiredAgentDashboard();
 
     }
+    
 
 })();
 </script>
@@ -2638,6 +2639,67 @@
 
                     </div>
 
+                    
+<!-- =================================================
+     PROPERTY VIDEOS
+================================================== -->
+
+<div class="bg-white border rounded-xl p-4 mb-4">
+
+    <div class="flex items-center justify-between mb-3">
+
+        <h3 class="font-semibold">
+            Property Videos
+        </h3>
+
+        <span class="text-xs text-gray-500">
+            Existing Videos
+        </span>
+
+    </div>
+
+    <!-- EXISTING VIDEOS -->
+
+    <div
+        id="expiredExistingVideos"
+        class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 mb-5">
+
+        <div class="col-span-full text-center text-gray-400 py-5">
+            No existing videos.
+        </div>
+
+    </div>
+
+    <!-- NEW VIDEOS -->
+
+    <div>
+
+        <label class="label">
+            Add New Videos
+        </label>
+
+        <input
+            type="file"
+            id="expiredNewVideos"
+            name="new_videos"
+            accept="video/*"
+            multiple
+            class="input w-full">
+
+        <p class="text-xs text-gray-500 mt-1">
+            You can select multiple video files.
+        </p>
+
+    </div>
+
+    <!-- NEW VIDEO PREVIEW -->
+
+    <div
+        id="expiredNewVideosPreview"
+        class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 mt-4">
+    </div>
+
+</div>
 
 
                     <!-- =================================================
@@ -3589,7 +3651,7 @@ function openExpiredAgentPropertyModal(propertyId) {
 
     clearExpiredSubcategory();
 
-
+    clearExpiredVideos();
     setExpiredValue(
         "expiredPropertyId",
         propertyId
@@ -4018,7 +4080,7 @@ async function populateExpiredPropertyForm(property) {
         []
     );
 
-
+    renderExpiredExistingVideos(property.videos || []);
     /* -----------------------------------------------------
        CATEGORY -> SUBCATEGORY -> DYNAMIC
     ----------------------------------------------------- */
@@ -6985,6 +7047,11 @@ function initializeExpiredForm() {
                 )
             );
 
+            formData.set(
+                "deleted_videos",
+                JSON.stringify(expiredDeletedVideos || [])
+            );
+
 
             /* ---------------------------------------------
                NEW IMAGES
@@ -7013,7 +7080,28 @@ function initializeExpiredForm() {
                 });
 
             }
+            /* ---------------------------------------------
+   NEW VIDEOS
+---------------------------------------------- */
 
+const videoInput = expiredElement("expiredNewVideos");
+
+if (videoInput && videoInput.files) {
+
+    Array.from(videoInput.files).forEach(file => {
+
+        if (!file.type.startsWith("video/")) {
+            return;
+        }
+
+        formData.append(
+            "new_videos",
+            file
+        );
+
+    });
+
+}
 
             /* ---------------------------------------------
                BUTTON
@@ -7714,6 +7802,302 @@ if (
     initializeExpiredAgentPropertyPage();
 
 }
+
+
+
+/* =========================================================
+   EXPIRED AGENT PROPERTY VIDEOS
+========================================================= */
+
+let expiredDeletedVideos = [];
+let expiredVideoObjectUrls = [];
+
+
+/* =========================================================
+   RENDER EXISTING VIDEOS
+========================================================= */
+
+function renderExpiredExistingVideos(videos) {
+
+    const container = document.getElementById("expiredExistingVideos");
+
+    if (!container) return;
+
+    container.innerHTML = "";
+
+    if (!Array.isArray(videos) || videos.length === 0) {
+
+        container.innerHTML = `
+            <div class="col-span-full text-center text-gray-400 py-5">
+                No existing videos.
+            </div>
+        `;
+
+        return;
+    }
+
+    videos.forEach(video => {
+
+        if (!video || !video.url) return;
+
+        const card = document.createElement("div");
+
+        card.className =
+            "relative border rounded-xl p-2 bg-gray-50";
+
+        const player = document.createElement("video");
+
+        player.src = video.url;
+        player.controls = true;
+        player.preload = "metadata";
+
+        player.className =
+            "w-full h-40 rounded-lg bg-black object-contain";
+
+        const deleteButton = document.createElement("button");
+
+        deleteButton.type = "button";
+
+        deleteButton.className =
+            "absolute top-3 right-3 bg-red-600 hover:bg-red-700 text-white rounded-full w-8 h-8 flex items-center justify-center";
+
+        deleteButton.innerHTML =
+            '<i class="fa-solid fa-xmark"></i>';
+
+        deleteButton.addEventListener("click", function () {
+
+            if (video.id !== undefined && video.id !== null) {
+
+                const videoId = String(video.id);
+
+                if (!expiredDeletedVideos.includes(videoId)) {
+                    expiredDeletedVideos.push(videoId);
+                }
+            }
+
+            player.pause();
+
+            card.remove();
+
+            if (!container.querySelector(".video-card")) {
+
+                if (!container.children.length) {
+
+                    container.innerHTML = `
+                        <div class="col-span-full text-center text-gray-400 py-5">
+                            No existing videos.
+                        </div>
+                    `;
+                }
+            }
+
+        });
+
+        card.classList.add("video-card");
+
+        card.appendChild(player);
+        card.appendChild(deleteButton);
+
+        container.appendChild(card);
+
+    });
+
+}
+
+
+/* =========================================================
+   PREVIEW NEW VIDEOS
+========================================================= */
+
+function renderExpiredNewVideoPreviews() {
+
+    const input = document.getElementById("expiredNewVideos");
+
+    const container = document.getElementById(
+        "expiredNewVideosPreview"
+    );
+
+    if (!input || !container) return;
+
+    expiredVideoObjectUrls.forEach(url => {
+        URL.revokeObjectURL(url);
+    });
+
+    expiredVideoObjectUrls = [];
+
+    container.innerHTML = "";
+
+    const files = Array.from(input.files || []);
+
+    files.forEach((file, index) => {
+
+        if (!file.type.startsWith("video/")) return;
+
+        const card = document.createElement("div");
+
+        card.className =
+            "relative border rounded-xl p-2 bg-gray-50";
+
+        const player = document.createElement("video");
+
+        const objectUrl = URL.createObjectURL(file);
+
+        expiredVideoObjectUrls.push(objectUrl);
+
+        player.src = objectUrl;
+        player.controls = true;
+        player.preload = "metadata";
+
+        player.className =
+            "w-full h-40 rounded-lg bg-black object-contain";
+
+        const fileName = document.createElement("p");
+
+        fileName.className =
+            "text-xs text-gray-600 mt-2 truncate";
+
+        fileName.textContent = file.name;
+
+        const deleteButton = document.createElement("button");
+
+        deleteButton.type = "button";
+
+        deleteButton.className =
+            "absolute top-3 right-3 bg-red-600 hover:bg-red-700 text-white rounded-full w-8 h-8 flex items-center justify-center";
+
+        deleteButton.innerHTML =
+            '<i class="fa-solid fa-xmark"></i>';
+
+        deleteButton.addEventListener("click", function () {
+
+            removeExpiredNewVideo(index);
+
+        });
+
+        card.appendChild(player);
+        card.appendChild(fileName);
+        card.appendChild(deleteButton);
+
+        container.appendChild(card);
+
+    });
+
+}
+
+
+/* =========================================================
+   REMOVE SELECTED NEW VIDEO
+========================================================= */
+
+function removeExpiredNewVideo(removeIndex) {
+
+    const input = document.getElementById("expiredNewVideos");
+
+    if (!input) return;
+
+    const dataTransfer = new DataTransfer();
+
+    Array.from(input.files).forEach((file, index) => {
+
+        if (index !== removeIndex) {
+
+            dataTransfer.items.add(file);
+
+        }
+
+    });
+
+    input.files = dataTransfer.files;
+
+    renderExpiredNewVideoPreviews();
+
+}
+
+
+/* =========================================================
+   CLEAR VIDEOS
+========================================================= */
+
+function clearExpiredVideos() {
+
+    const existingContainer = document.getElementById(
+        "expiredExistingVideos"
+    );
+
+    const previewContainer = document.getElementById(
+        "expiredNewVideosPreview"
+    );
+
+    const input = document.getElementById("expiredNewVideos");
+
+    expiredVideoObjectUrls.forEach(url => {
+        URL.revokeObjectURL(url);
+    });
+
+    expiredVideoObjectUrls = [];
+
+    if (existingContainer) {
+
+        existingContainer.innerHTML = `
+            <div class="col-span-full text-center text-gray-400 py-5">
+                No existing videos.
+            </div>
+        `;
+
+    }
+
+    if (previewContainer) {
+
+        previewContainer.innerHTML = "";
+
+    }
+
+    if (input) {
+
+        input.value = "";
+
+    }
+
+    expiredDeletedVideos = [];
+
+}
+
+
+/* =========================================================
+   INITIALIZE VIDEO INPUT
+========================================================= */
+
+function initializeExpiredVideoInput() {
+
+    const input = document.getElementById("expiredNewVideos");
+
+    if (!input) return;
+
+    if (input.dataset.initialized === "true") return;
+
+    input.dataset.initialized = "true";
+
+    input.addEventListener("change", function () {
+
+        renderExpiredNewVideoPreviews();
+
+    });
+
+}
+
+document.addEventListener("DOMContentLoaded", function () {
+
+    initializeExpiredVideoInput();
+
+});
+/* =========================================================
+   RESET VIDEO DATA WHEN OPENING MODAL
+========================================================= */
+
+// Call this inside your existing open modal function:
+//
+// clearExpiredVideos();
+//
 
 </script>
 

@@ -122,7 +122,7 @@ admin.site.register(ExpiredAgentProperty)
 admin.site.register(ExpiredAgentPropertyFieldValue)
 admin.site.register(ExpiredAgentPropertyImage)
 admin.site.register(ExpiredAgentPropertyLandmark)
-
+admin.site.register(PropertyVideo)
 
 @admin.register(AdvertisementPackage)
 class AdvertisementPackageAdmin(admin.ModelAdmin):

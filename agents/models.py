@@ -1423,6 +1423,14 @@ class AgentProperty(models.Model):
                 distance=landmark.distance
             )
 
+        # VIDEOS - MOVE EXISTING VIDEO RECORDS
+        AgentPropertyVideo.objects.filter(
+            property=self
+        ).update(
+            property=None,
+            expired_property=expired_property
+        )
+
         # ========================================================
         # DELETE ACTIVE PROPERTY
         # ========================================================
@@ -1536,6 +1544,41 @@ class AgentPropertyLandmark(models.Model):
     def __str__(self):
         return self.name
 
+class AgentPropertyVideo(models.Model):
+
+    property = models.ForeignKey(
+        "AgentProperty",
+        on_delete=models.CASCADE,
+        related_name="videos",
+        null=True,
+        blank=True
+    )
+
+    expired_property = models.ForeignKey(
+        "ExpiredAgentProperty",
+        on_delete=models.CASCADE,
+        related_name="videos",
+        null=True,
+        blank=True
+    )
+
+    video = CloudinaryField(
+        "video",
+        resource_type="video",
+        folder="agent_properties/videos"
+    )
+
+    created_at = models.DateTimeField(default=timezone.now)
+
+    def __str__(self):
+        if self.property:
+            return f"Video - {self.property.property_code or self.property.pk}"
+
+        if self.expired_property:
+            return f"Expired Video - {self.expired_property.property_code or self.expired_property.pk}"
+
+        return f"Agent Property Video - {self.pk}"
+
 
 class ExpiredAgentProperty(models.Model):
 
@@ -1594,6 +1637,8 @@ class ExpiredAgentProperty(models.Model):
     )
 
     land_area = models.CharField(
+        blank=True,
+        null=True,
         max_length=255,
         validators=[validate_safe_text]
     )

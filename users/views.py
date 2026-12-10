@@ -5806,8 +5806,8 @@ class AgentPropertyListAPIView(APIView):
 
         properties = AgentProperty.objects.filter(
             agent=user,
-            deleted=False,
-            secret=False
+            deleted=False
+            # ,secret=False
         ).annotate(
             visited_count=Count(
                 "property_marks",
@@ -7030,6 +7030,34 @@ class AgentPropertyAPIView(APIView):
                 "message": "Invalid property category."
             }, status=400)
 
+        # --------------------------------------------------
+        # SEPARATE IMAGES AND VIDEOS FROM SAME FIELD
+        # --------------------------------------------------
+
+        uploaded_files = request.FILES.getlist("images")
+
+        image_files = []
+        video_files = []
+
+        for media in uploaded_files:
+
+            content_type = media.content_type or ""
+
+            if content_type.startswith("image/"):
+
+                image_files.append(media)
+
+            elif content_type.startswith("video/"):
+
+                video_files.append(media)
+
+            else:
+
+                return Response({
+                    "status": False,
+                    "message": f"Unsupported file type: {media.name}"
+                }, status=400)
+
         serializer = AgentPropertySerializer(
             data=request.data,
             context={
@@ -7226,9 +7254,39 @@ class AgentPropertyAPIView(APIView):
             # PROPERTY IMAGES
             # --------------------------------------------------
 
-            images = request.FILES.getlist("images")
+            # images = request.FILES.getlist("images")
 
-            for img in images:
+            # for img in images:
+
+            #     print(
+            #         "Image:", img.name,
+            #         "| Size in KB:", round(img.size / 1024, 2),
+            #         "| Content type:", img.content_type
+            #     )
+
+            #     AgentPropertyImage.objects.create(
+            #         property=property_obj,
+            #         image=img
+            #     )
+
+            # if (
+            #     not property_obj.image
+            #     and property_obj.images.exists()
+            # ):
+
+            #     property_obj.image = (
+            #         property_obj.images.first().image
+            #     )
+
+            #     property_obj.save(
+            #         update_fields=["image"]
+            #     )
+
+            # --------------------------------------------------
+            # PROPERTY IMAGES
+            # --------------------------------------------------
+
+            for img in image_files:
 
                 print(
                     "Image:", img.name,
@@ -7240,6 +7298,29 @@ class AgentPropertyAPIView(APIView):
                     property=property_obj,
                     image=img
                 )
+
+
+            # --------------------------------------------------
+            # PROPERTY VIDEOS
+            # --------------------------------------------------
+
+            for video in video_files:
+
+                print(
+                    "Video:", video.name,
+                    "| Size in KB:", round(video.size / 1024, 2),
+                    "| Content type:", video.content_type
+                )
+
+                AgentPropertyVideo.objects.create(
+                    property=property_obj,
+                    video=video
+                )
+
+
+            # --------------------------------------------------
+            # SET FIRST IMAGE AS MAIN PROPERTY IMAGE
+            # --------------------------------------------------
 
             if (
                 not property_obj.image
@@ -7726,25 +7807,99 @@ class AgentPropertyDetailAPIView(APIView):
             selected_subscription.save()
 
 
-            images = request.FILES.getlist('images')
+            # images = request.FILES.getlist('images')
 
-            if images:
+            # if images:
 
-                property_obj.images.all().delete()
+            #     property_obj.images.all().delete()
 
-                for img in images:
+            #     for img in images:
+
+            #         AgentPropertyImage.objects.create(
+            #             property=property_obj,
+            #             image=img
+            #         )
+
+            #     first_image = property_obj.images.first()
+
+            #     if first_image:
+
+            #         property_obj.image = first_image.image
+            #         property_obj.save()
+
+            uploaded_files = request.FILES.getlist("images")
+
+            if uploaded_files:
+
+                image_files = []
+                video_files = []
+
+                # Separate images and videos
+                for media in uploaded_files:
+
+                    file_name = media.name.lower()
+
+                    content_type = (
+                        getattr(media, "content_type", "") or ""
+                    ).lower()
+
+                    if file_name.endswith((
+                        ".jpg", ".jpeg", ".png", ".webp",
+                        ".gif", ".bmp"
+                    )) or content_type.startswith("image/"):
+
+                        image_files.append(media)
+
+                    elif file_name.endswith((
+                        ".mp4", ".mov", ".avi", ".mkv",
+                        ".webm", ".m4v", ".mpeg", ".mpg"
+                    )) or content_type.startswith("video/"):
+
+                        video_files.append(media)
+
+                    else:
+
+                        return Response({
+                            "status": False,
+                            "message": f"Unsupported file type: {media.name}"
+                        }, status=status.HTTP_400_BAD_REQUEST)
+
+                # Delete existing images
+                if image_files:
+
+                    property_obj.images.all().delete()
+
+                # Delete existing videos
+                if video_files:
+
+                    property_obj.videos.all().delete()
+
+                # Save new images
+                for img in image_files:
 
                     AgentPropertyImage.objects.create(
                         property=property_obj,
                         image=img
                     )
 
+                # Save new videos
+                for video in video_files:
+
+                    AgentPropertyVideo.objects.create(
+                        property=property_obj,
+                        video=video
+                    )
+
+                # Update main image
                 first_image = property_obj.images.first()
 
                 if first_image:
 
                     property_obj.image = first_image.image
-                    property_obj.save()
+
+                    property_obj.save(
+                        update_fields=["image"]
+                    )
 
             return Response({
 
@@ -11383,7 +11538,7 @@ class UniversalPropertyDetailAPIView(APIView):
 
             decoded = AccessToken(token)
 
-            agent_id = decoded.get("agent_id")
+            agent_id = decoded.get("user_id")
 
             if agent_id:
 
@@ -11393,6 +11548,8 @@ class UniversalPropertyDetailAPIView(APIView):
 
         except Exception:
             pass
+        # except Exception as e:
+        #     print("Agent authentication error:", str(e))
 
         return None
 
@@ -11455,6 +11612,33 @@ class UniversalPropertyDetailAPIView(APIView):
             return person.avatar_url
 
         return None
+
+    # =====================================================
+    # GET PROPERTY IMAGES + VIDEOS
+    # =====================================================
+
+    def get_property_media(self, obj, data, request):
+
+        media = list(data.get("images", []) or [])
+
+        videos_manager = getattr(obj, "videos", None)
+
+        if videos_manager is not None:
+
+            for video_obj in videos_manager.all():
+
+                try:
+                    video_url = video_obj.video.url
+
+                    if video_url:
+                        media.append(
+                            request.build_absolute_uri(video_url)
+                        )
+
+                except (ValueError, AttributeError):
+                    continue
+
+        return media
 
     # =====================================================
     # OWNER NAME
@@ -11571,9 +11755,15 @@ class UniversalPropertyDetailAPIView(APIView):
 
                 "label": data.get("label"),
 
-                "images": data.get(
-                    "images",
-                    []
+                # "images": data.get(
+                #     "images",
+                #     []
+                # ),
+
+                "images": self.get_property_media(
+                    obj,
+                    data,
+                    request
                 ),
 
                 "purpose": (
@@ -11744,9 +11934,15 @@ class UniversalPropertyDetailAPIView(APIView):
 
                 "label": data.get("label"),
 
-                "images": data.get(
-                    "images",
-                    []
+                # "images": data.get(
+                #     "images",
+                #     []
+                # ),
+
+                "images": self.get_property_media(
+                    obj,
+                    data,
+                    request
                 ),
 
                 "purpose": (
@@ -11813,8 +12009,17 @@ class UniversalPropertyDetailAPIView(APIView):
                             agent_obj,
                             request
                         )
-                    )
+                    ),
                 },
+
+                **(
+                    {
+                        "market_staff": obj.market_staff
+                    }
+                    if logged_agent
+                    and str(obj.agent_id) == str(logged_agent.id)
+                    else {}
+                ),
 
                 "amenities": [
 
@@ -13200,7 +13405,6 @@ class UserPropertyDetailAPIView(APIView):
             else request.data.copy()
         )
         for field in [
-
             "id",
             "user",
             "property_code",
@@ -13307,6 +13511,27 @@ class UserPropertyDetailAPIView(APIView):
 
                         "message":
                         "Commercial property limit exceeded"
+
+                    }, status=status.HTTP_400_BAD_REQUEST)
+
+            new_subcategory = data.get("subcategory")
+
+            if new_subcategory:
+
+                try:
+
+                    subcategory_obj = Subcategory.objects.get(
+                        name__iexact=new_subcategory.strip()
+                    )
+
+                    data["subcategory"] = subcategory_obj.pk
+
+                except Subcategory.DoesNotExist:
+
+                    return Response({
+
+                        "status": False,
+                        "message": "Invalid subcategory"
 
                     }, status=status.HTTP_400_BAD_REQUEST)
 
@@ -14940,9 +15165,38 @@ class UserPropertyCreateAPIView(APIView):
                 f"pending_property_{user.id}_{uuid.uuid4()}"
             )
 
+            # image = request.FILES.get("image")
+
+            # images = request.FILES.getlist("images")
+
             image = request.FILES.get("image")
 
-            images = request.FILES.getlist("images")
+            media_files = request.FILES.getlist("images")
+
+            images = []
+            videos = []
+
+            for media in media_files:
+
+                content_type = media.content_type or ""
+
+                if content_type.startswith("image/"):
+
+                    images.append(media)
+
+                elif content_type.startswith("video/"):
+
+                    videos.append(media)
+
+                else:
+
+                    return Response({
+
+                        "status": False,
+
+                        "message": "Only image and video files are allowed."
+
+                    }, status=400)
 
             property_data = serializer.validated_data.copy()
 
@@ -15050,6 +15304,10 @@ class UserPropertyCreateAPIView(APIView):
 
                 property_data["main_image_name"] = image.name
 
+            # =============================================
+            # STORE MULTIPLE IMAGES IN REDIS
+            # =============================================
+
             multiple_images = []
 
             for img in images:
@@ -15059,14 +15317,51 @@ class UserPropertyCreateAPIView(APIView):
                     "name": img.name,
 
                     "content": base64.b64encode(
-
                         img.read()
-
                     ).decode()
 
                 })
 
             property_data["multiple_images"] = multiple_images
+
+
+            # =============================================
+            # STORE MULTIPLE VIDEOS IN REDIS
+            # =============================================
+
+            multiple_videos = []
+
+            for video in videos:
+
+                multiple_videos.append({
+
+                    "name": video.name,
+
+                    "content": base64.b64encode(
+                        video.read()
+                    ).decode()
+
+                })
+
+            property_data["multiple_videos"] = multiple_videos
+
+            # multiple_images = []
+
+            # for img in images:
+
+            #     multiple_images.append({
+
+            #         "name": img.name,
+
+            #         "content": base64.b64encode(
+
+            #             img.read()
+
+            #         ).decode()
+
+            #     })
+
+            # property_data["multiple_images"] = multiple_images
 
             # ---------------------------------------------
             single_plan = SinglePropertyPackage.objects.filter(
@@ -15144,19 +15439,67 @@ class UserPropertyCreateAPIView(APIView):
         # MULTIPLE IMAGES
         # =================================================
 
-        images = request.FILES.getlist("images")
+        # images = request.FILES.getlist("images")
 
-        if images:
+        # if images:
 
-            PropertyImage.objects.bulk_create([
+        #     PropertyImage.objects.bulk_create([
 
-                PropertyImage(
+        #         PropertyImage(
+        #             property=property_obj,
+        #             image=img
+        #         )
+
+        #         for img in images
+        #     ])
+
+        # =============================================
+        # MULTIPLE IMAGES AND VIDEOS
+        # =============================================
+
+        media_files = request.FILES.getlist("images")
+
+        for media in media_files:
+
+            content_type = media.content_type or ""
+
+            # =========================================
+            # SAVE IMAGES
+            # =========================================
+
+            if content_type.startswith("image/"):
+
+                PropertyImage.objects.create(
+
                     property=property_obj,
-                    image=img
+
+                    image=media
+
                 )
 
-                for img in images
-            ])
+            # =========================================
+            # SAVE VIDEOS
+            # =========================================
+
+            elif content_type.startswith("video/"):
+
+                PropertyVideo.objects.create(
+
+                    property=property_obj,
+
+                    video=media
+
+                )
+
+            else:
+
+                return Response({
+
+                    "status": False,
+
+                    "message": "Only image and video files are allowed."
+
+                }, status=400)
 
         # =================================================
         # REFRESH COUNTS
@@ -16209,17 +16552,23 @@ class VerifyPaymentAPIView(APIView):
                     single_property_edit_used=0
                 )
 
-                for img in property_data.get("multiple_images", []):
+                # =============================================
+                # RESTORE MAIN PROPERTY IMAGE
+                # =============================================
+
+                main_image = property_data.get("main_image")
+
+                if main_image:
+
+                    temp_path = None
 
                     try:
 
-                        image_bytes = base64.b64decode(
-                            img["content"]
-                        )
+                        image_bytes = base64.b64decode(main_image)
 
                         suffix = os.path.splitext(
-                            img["name"]
-                        )[1]
+                            property_data.get("main_image_name", "image.jpg")
+                        )[1] or ".jpg"
 
                         with tempfile.NamedTemporaryFile(
                             suffix=suffix,
@@ -16230,13 +16579,56 @@ class VerifyPaymentAPIView(APIView):
 
                             temp_path = temp_file.name
 
-                        # Upload to Cloudinary
+                        upload_result = cloudinary.uploader.upload(
+                            temp_path,
+                            folder="properties"
+                        )
+
+                        property_obj.image = upload_result["public_id"]
+                        property_obj.save(update_fields=["image"])
+
+                    except Exception as e:
+
+                        print("MAIN IMAGE ERROR:", str(e))
+
+                    finally:
+
+                        if temp_path and os.path.exists(temp_path):
+                            os.remove(temp_path)
+
+
+                # =============================================
+                # RESTORE MULTIPLE PROPERTY IMAGES
+                # =============================================
+
+                for img in property_data.get("multiple_images", []):
+
+                    temp_path = None
+
+                    try:
+
+                        image_bytes = base64.b64decode(
+                            img["content"]
+                        )
+
+                        suffix = os.path.splitext(
+                            img["name"]
+                        )[1] or ".jpg"
+
+                        with tempfile.NamedTemporaryFile(
+                            suffix=suffix,
+                            delete=False
+                        ) as temp_file:
+
+                            temp_file.write(image_bytes)
+
+                            temp_path = temp_file.name
+
                         upload_result = cloudinary.uploader.upload(
                             temp_path,
                             folder="properties/multiple"
                         )
 
-                        # Save only the public_id
                         PropertyImage.objects.create(
 
                             property=property_obj,
@@ -16251,11 +16643,113 @@ class VerifyPaymentAPIView(APIView):
 
                     finally:
 
-                        if os.path.exists(temp_path):
+                        if temp_path and os.path.exists(temp_path):
                             os.remove(temp_path)
 
-                    # Don't stop payment verification if image upload fails
-                    pass
+
+                # =============================================
+                # RESTORE MULTIPLE PROPERTY VIDEOS
+                # =============================================
+
+                for video in property_data.get("multiple_videos", []):
+
+                    temp_path = None
+
+                    try:
+
+                        video_bytes = base64.b64decode(
+                            video["content"]
+                        )
+
+                        suffix = os.path.splitext(
+                            video["name"]
+                        )[1] or ".mp4"
+
+                        with tempfile.NamedTemporaryFile(
+                            suffix=suffix,
+                            delete=False
+                        ) as temp_file:
+
+                            temp_file.write(video_bytes)
+
+                            temp_path = temp_file.name
+
+                        # UPLOAD VIDEO TO CLOUDINARY
+                        upload_result = cloudinary.uploader.upload_large(
+
+                            temp_path,
+
+                            folder="properties/videos",
+
+                            resource_type="video"
+
+                        )
+
+                        # SAVE VIDEO PUBLIC ID
+                        PropertyVideo.objects.create(
+
+                            property=property_obj,
+
+                            video=upload_result["public_id"]
+
+                        )
+
+                    except Exception as e:
+
+                        print("MULTIPLE VIDEO ERROR:", str(e))
+
+                    finally:
+
+                        if temp_path and os.path.exists(temp_path):
+                            os.remove(temp_path)
+
+                # for img in property_data.get("multiple_images", []):
+
+                #     try:
+
+                #         image_bytes = base64.b64decode(
+                #             img["content"]
+                #         )
+
+                #         suffix = os.path.splitext(
+                #             img["name"]
+                #         )[1]
+
+                #         with tempfile.NamedTemporaryFile(
+                #             suffix=suffix,
+                #             delete=False
+                #         ) as temp_file:
+
+                #             temp_file.write(image_bytes)
+
+                #             temp_path = temp_file.name
+
+                #         # Upload to Cloudinary
+                #         upload_result = cloudinary.uploader.upload(
+                #             temp_path,
+                #             folder="properties/multiple"
+                #         )
+
+                #         # Save only the public_id
+                #         PropertyImage.objects.create(
+
+                #             property=property_obj,
+
+                #             image=upload_result["public_id"]
+
+                #         )
+
+                #     except Exception as e:
+
+                #         print("MULTIPLE IMAGE ERROR:", str(e))
+
+                #     finally:
+
+                #         if os.path.exists(temp_path):
+                #             os.remove(temp_path)
+
+                #     # Don't stop payment verification if image upload fails
+                #     pass
                 if property_data.get("amenities"):
 
                     amenities = Amenities.objects.filter(
@@ -18076,3 +18570,102 @@ class AgentPropertyMarkAPIView(APIView):
             serializer.errors,
             status=400
         )
+
+
+
+class AgentPropertyMarkDetailAPIView(APIView):
+
+    authentication_classes = [AgentJWTAuthentication]
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, uuid_id):
+
+        # ================= VALIDATE UUID =================
+
+        try:
+            property_uuid = UUID(str(uuid_id))
+
+        except ValueError:
+            return Response({
+                "error": "Invalid property UUID"
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        # ================= GET PROPERTY =================
+
+        obj = AgentProperty.objects.filter(
+            id=property_uuid,
+            deleted=False
+        ).prefetch_related(
+            "images",
+            "property_marks"
+        ).first()
+
+        if not obj:
+            return Response({
+                "error": "Agent property not found"
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        # ================= VISITED COUNT =================
+
+        visited_count = AgentPropertyMark.objects.filter(
+            property=obj,
+            is_visited=True
+        ).values(
+            "agent_id"
+        ).count()
+
+        # ================= GET MESSAGES =================
+
+        marks = AgentPropertyMark.objects.filter(
+            property=obj
+        ).exclude(
+            notes__isnull=True
+        ).exclude(
+            notes__exact=""
+        ).order_by("-created_at")
+
+        messages = [
+            mark.notes
+            for mark in marks
+        ]
+
+        # ================= GET PROPERTY IMAGES =================
+
+        images = []
+
+        for item in obj.images.all():
+
+            if item.image:
+
+                try:
+                    image_url = request.build_absolute_uri(
+                        item.image.url
+                    )
+                except Exception:
+                    image_url = item.image.url
+
+                images.append(image_url)
+
+        # ================= RESPONSE =================
+
+        return Response({
+
+            "status": True,
+
+            "id": str(obj.id),
+
+            "label": obj.label,
+
+            "images": images,
+
+            "city": obj.city,
+
+            "district": obj.district,
+
+            "state": obj.state,
+
+            "visited_count": visited_count,
+
+            "messages": messages
+
+        }, status=status.HTTP_200_OK)

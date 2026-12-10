@@ -191,7 +191,6 @@ urlpatterns = [
         views.restore_expired_property,
         name="restore_expired_property",
     ),
-    
 
     path('delete_premium_expire/<int:pk>/', views.delete_premium_expire, name="delete_premium_expire"),
 

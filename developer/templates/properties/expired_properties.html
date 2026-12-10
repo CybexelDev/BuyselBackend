@@ -2579,6 +2579,105 @@ span.flatpickr-weekday {
 
                             </div>
 
+                            
+<!-- ================================================= -->
+<!-- EXPIRED PROPERTY VIDEOS -->
+<!-- ================================================= -->
+
+<div class="bg-white rounded-3xl border border-gray-200 shadow-sm overflow-hidden">
+
+    <div class="flex items-center gap-4 px-6 py-5 border-b">
+
+        <div class="w-12 h-12 rounded-2xl bg-[#eef8df] flex items-center justify-center">
+            <i class="fa-solid fa-video text-[#8bc83f] text-xl"></i>
+        </div>
+
+        <div>
+            <h2 class="text-xl font-bold text-gray-800">
+                Property Videos
+            </h2>
+
+            <p class="text-sm text-gray-500">
+                Remove existing videos or upload new property videos.
+            </p>
+        </div>
+
+    </div>
+
+    <div class="p-6 space-y-6">
+
+        <!-- Deleted Video IDs -->
+
+        <input
+            type="hidden"
+            id="expiredDeletedVideos"
+            name="deleted_videos"
+            value="[]"
+        >
+
+        <!-- Upload New Videos -->
+
+        <div>
+
+            <label for="expiredVideoInput"
+                   class="block mb-2 font-medium text-gray-700">
+                Upload New Videos
+            </label>
+
+            <input
+                type="file"
+                id="expiredVideoInput"
+                name="videos"
+                multiple
+                accept=".mp4,.webm,.mov,video/mp4,video/webm,video/quicktime"
+                class="input w-full"
+            >
+
+            <p class="text-xs text-gray-500 mt-2">
+                Allowed formats: MP4, WEBM and MOV. Maximum size: 100 MB per video.
+            </p>
+
+        </div>
+
+        <!-- Existing Videos -->
+
+        <div>
+
+            <h3 class="font-semibold text-gray-700 mb-3">
+                Existing Videos
+            </h3>
+
+            <div
+                id="expiredExistingVideosPreview"
+                class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
+            </div>
+
+        </div>
+
+        <!-- New Videos -->
+
+        <div>
+
+            <h3 class="font-semibold text-gray-700 mb-3">
+                New Videos
+            </h3>
+
+            <div
+                id="expiredVideoPreview"
+                class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
+            </div>
+
+        </div>
+
+    </div>
+
+</div>
+
+<!-- ================================================= -->
+<!-- END EXPIRED PROPERTY VIDEOS -->
+<!-- ================================================= -->
+
+
                             <!-- ================================================= -->
                             <!-- AMENITIES -->
                             <!-- ================================================= -->
@@ -3699,6 +3798,8 @@ async function openEditExpiredModal(propertyId) {
         const form = document.getElementById("editExpiredPropertyForm");
         if (form) form.reset();
 
+        resetExpiredVideoEditor();
+
         // Reset deleted images
         window.expiredDeletedImages = [];
 
@@ -3851,6 +3952,8 @@ async function openEditExpiredModal(propertyId) {
         // --------------------------------------------------
 
         loadExpiredExistingImages(p.images);
+        resetExpiredVideoEditor();
+        loadExpiredExistingVideos(p.videos || []);
 
         // --------------------------------------------------
         // Amenities
@@ -6419,6 +6522,330 @@ function refreshExpiredPropertyTable() {
 
 }
 
+
+/* =====================================================
+   EXPIRED PROPERTY VIDEO EDITOR
+===================================================== */
+
+let expiredNewVideoFiles = [];
+let expiredDeletedVideos = [];
+let expiredVideoObjectUrls = [];
+
+
+/* =====================================================
+   LOAD EXISTING VIDEOS
+===================================================== */
+
+function loadExpiredExistingVideos(videos = []) {
+
+    const container = document.getElementById(
+        "expiredExistingVideosPreview"
+    );
+
+    if (!container) {
+        console.error("Existing video container not found");
+        return;
+    }
+
+    container.innerHTML = "";
+
+    if (!Array.isArray(videos) || videos.length === 0) {
+
+        container.innerHTML = `
+            <div class="col-span-full text-center py-6 text-gray-400">
+                No existing videos available.
+            </div>
+        `;
+
+        return;
+    }
+
+    videos.forEach(video => {
+
+        if (!video.id || !video.url) {
+            console.error("Invalid video data:", video);
+            return;
+        }
+
+        const card = document.createElement("div");
+
+        card.className =
+            "relative border border-gray-200 rounded-xl p-2 bg-white shadow-sm";
+
+        const player = document.createElement("video");
+
+        player.src = video.url;
+        player.controls = true;
+        player.preload = "metadata";
+        player.className = "w-full h-40 rounded-lg object-cover";
+
+        const deleteButton = document.createElement("button");
+
+        deleteButton.type = "button";
+        deleteButton.innerHTML = "&times;";
+
+        deleteButton.className =
+            "absolute top-3 right-3 bg-red-600 hover:bg-red-700 text-white rounded-full w-8 h-8 flex items-center justify-center text-xl";
+
+        deleteButton.addEventListener("click", function () {
+
+            const videoId = String(video.id);
+
+            if (!expiredDeletedVideos.includes(videoId)) {
+                expiredDeletedVideos.push(videoId);
+            }
+
+            const deletedInput = document.getElementById(
+                "expiredDeletedVideos"
+            );
+
+            if (deletedInput) {
+                deletedInput.value = JSON.stringify(
+                    expiredDeletedVideos
+                );
+            }
+
+            player.pause();
+            player.removeAttribute("src");
+            player.load();
+
+            card.remove();
+
+        });
+
+        card.appendChild(player);
+        card.appendChild(deleteButton);
+
+        container.appendChild(card);
+
+    });
+
+}
+
+
+/* =====================================================
+   UPDATE FILE INPUT
+===================================================== */
+
+function updateExpiredVideoInput() {
+
+    const input = document.getElementById("expiredVideoInput");
+
+    if (!input) return;
+
+    const dataTransfer = new DataTransfer();
+
+    expiredNewVideoFiles.forEach(file => {
+        dataTransfer.items.add(file);
+    });
+
+    input.files = dataTransfer.files;
+
+}
+
+
+/* =====================================================
+   PREVIEW NEW VIDEOS
+===================================================== */
+
+function previewExpiredNewVideos() {
+
+    const container = document.getElementById("expiredVideoPreview");
+
+    if (!container) {
+        console.error("New video preview container not found");
+        return;
+    }
+
+    // Release previous preview URLs
+    expiredVideoObjectUrls.forEach(url => {
+        URL.revokeObjectURL(url);
+    });
+
+    expiredVideoObjectUrls = [];
+
+    container.innerHTML = "";
+
+    expiredNewVideoFiles.forEach((file, index) => {
+
+        const videoUrl = URL.createObjectURL(file);
+
+        expiredVideoObjectUrls.push(videoUrl);
+
+        const card = document.createElement("div");
+
+        card.className =
+            "relative border border-gray-200 rounded-xl p-2 bg-white shadow-sm";
+
+        const player = document.createElement("video");
+
+        player.src = videoUrl;
+        player.controls = true;
+        player.preload = "metadata";
+        player.className = "w-full h-40 rounded-lg object-cover";
+
+        const deleteButton = document.createElement("button");
+
+        deleteButton.type = "button";
+        deleteButton.innerHTML = "&times;";
+
+        deleteButton.className =
+            "absolute top-3 right-3 bg-red-600 hover:bg-red-700 text-white rounded-full w-8 h-8 flex items-center justify-center text-xl";
+
+        deleteButton.addEventListener("click", function () {
+
+            expiredNewVideoFiles.splice(index, 1);
+
+            updateExpiredVideoInput();
+
+            previewExpiredNewVideos();
+
+        });
+
+        card.appendChild(player);
+        card.appendChild(deleteButton);
+
+        container.appendChild(card);
+
+    });
+
+}
+
+
+/* =====================================================
+   VIDEO INPUT CHANGE EVENT
+===================================================== */
+
+function initializeExpiredVideoInput() {
+
+    const input = document.getElementById("expiredVideoInput");
+
+    if (!input) {
+        console.error("Expired video input not found");
+        return;
+    }
+
+    // Prevent duplicate event listeners
+    if (input.dataset.initialized === "true") return;
+
+    input.dataset.initialized = "true";
+
+    input.addEventListener("change", function () {
+
+        const selectedFiles = Array.from(this.files);
+
+        const allowedExtensions = ["mp4", "webm", "mov"];
+
+        const MAX_VIDEO_SIZE = 100 * 1024 * 1024;
+
+        for (const file of selectedFiles) {
+
+            const extension = file.name.split(".").pop().toLowerCase();
+
+            if (!allowedExtensions.includes(extension)) {
+
+                showExpiredToast(
+                    "Only MP4, WEBM and MOV videos are allowed.",
+                    "error"
+                );
+
+                updateExpiredVideoInput();
+                return;
+            }
+
+            if (file.size > MAX_VIDEO_SIZE) {
+
+                showExpiredToast(
+                    `${file.name} exceeds the 100 MB limit.`,
+                    "error"
+                );
+
+                updateExpiredVideoInput();
+                return;
+            }
+
+        }
+
+        expiredNewVideoFiles.push(...selectedFiles);
+
+        updateExpiredVideoInput();
+
+        previewExpiredNewVideos();
+
+    });
+
+}
+
+
+/* =====================================================
+   RESET VIDEO EDITOR
+===================================================== */
+
+function resetExpiredVideoEditor() {
+
+    expiredVideoObjectUrls.forEach(url => {
+        URL.revokeObjectURL(url);
+    });
+
+    expiredVideoObjectUrls = [];
+
+    expiredNewVideoFiles = [];
+
+    expiredDeletedVideos = [];
+
+    const existingContainer = document.getElementById(
+        "expiredExistingVideosPreview"
+    );
+
+    const newContainer = document.getElementById(
+        "expiredVideoPreview"
+    );
+
+    const input = document.getElementById(
+        "expiredVideoInput"
+    );
+
+    const deletedInput = document.getElementById(
+        "expiredDeletedVideos"
+    );
+
+    if (existingContainer) {
+        existingContainer.innerHTML = "";
+    }
+
+    if (newContainer) {
+        newContainer.innerHTML = "";
+    }
+
+    if (input) {
+        input.value = "";
+    }
+
+    if (deletedInput) {
+        deletedInput.value = "[]";
+    }
+
+}
+
+
+/* =====================================================
+   INITIALIZE
+===================================================== */
+
+if (document.readyState === "loading") {
+
+    document.addEventListener(
+        "DOMContentLoaded",
+        initializeExpiredVideoInput
+    );
+
+} else {
+
+    initializeExpiredVideoInput();
+
+}
+
+
 </script>
 
     
@@ -6885,6 +7312,7 @@ editModal?.addEventListener("click", function (event) {
         closeAdminPropertyEditModal();
     }
 });
+
 
 </script>
 

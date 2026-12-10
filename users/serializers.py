@@ -2410,11 +2410,117 @@ class AgentPropertySerializer(serializers.ModelSerializer):
         # IMAGE VALIDATION
         # =========================================
 
+        # request = self.context.get("request")
+
+        # if request:
+
+        #     images = request.FILES.getlist("images")
+
+        #     # =====================================
+        #     # CREATE
+        #     # =====================================
+
+        #     if not self.instance:
+
+        #         if not images:
+
+        #             raise serializers.ValidationError({
+
+        #                 "images": (
+        #                     "Minimum 3 property images are required."
+        #                 )
+
+        #             })
+
+        #         if len(images) < 3:
+
+        #             raise serializers.ValidationError({
+
+        #                 "images": (
+        #                     "Minimum 3 property images are required."
+        #                 )
+
+        #             })
+
+        #         if len(images) > 10:
+
+        #             raise serializers.ValidationError({
+
+        #                 "images": (
+        #                     "Maximum 10 property images are allowed."
+        #                 )
+
+        #             })
+
+        #     # =====================================
+        #     # UPDATE
+        #     # =====================================
+
+        #     else:
+
+        #         old_images = request.data.getlist(
+        #             "images"
+        #         )
+
+        #         new_images = request.FILES.getlist(
+        #             "images"
+        #         )
+
+        #         total_images_after_update = (
+        #             len(old_images) +
+        #             len(new_images)
+        #         )
+
+        #         if total_images_after_update < 3:
+
+        #             raise serializers.ValidationError({
+
+        #                 "images": (
+        #                     "Minimum 3 property images are required."
+        #                 )
+
+        #             })
+
+        #         if total_images_after_update > 10:
+
+        #             raise serializers.ValidationError({
+
+        #                 "images": (
+        #                     "Maximum 10 property images are allowed."
+        #                 )
+
+        #             })
+
         request = self.context.get("request")
 
         if request:
 
-            images = request.FILES.getlist("images")
+            uploaded_files = request.FILES.getlist("images")
+
+            image_files = []
+            video_files = []
+
+            for media in uploaded_files:
+
+                content_type = media.content_type or ""
+
+                if content_type.startswith("image/"):
+
+                    image_files.append(media)
+
+                elif content_type.startswith("video/"):
+
+                    video_files.append(media)
+
+                else:
+
+                    raise serializers.ValidationError({
+
+                        "images": (
+                            f"Unsupported file type: {media.name}"
+                        )
+
+                    })
 
             # =====================================
             # CREATE
@@ -2422,32 +2528,27 @@ class AgentPropertySerializer(serializers.ModelSerializer):
 
             if not self.instance:
 
-                if not images:
+                total_media = (
+                    len(image_files) +
+                    len(video_files)
+                )
+
+                if total_media < 3:
 
                     raise serializers.ValidationError({
 
                         "images": (
-                            "Minimum 3 property images are required."
+                            "Minimum 3 images/videos are required."
                         )
 
                     })
 
-                if len(images) < 3:
+                if total_media > 10:
 
                     raise serializers.ValidationError({
 
                         "images": (
-                            "Minimum 3 property images are required."
-                        )
-
-                    })
-
-                if len(images) > 10:
-
-                    raise serializers.ValidationError({
-
-                        "images": (
-                            "Maximum 10 property images are allowed."
+                            "Maximum 10 images/videos are allowed."
                         )
 
                     })
@@ -2458,35 +2559,35 @@ class AgentPropertySerializer(serializers.ModelSerializer):
 
             else:
 
-                old_images = request.data.getlist(
+                old_media = request.data.getlist(
                     "images"
                 )
 
-                new_images = request.FILES.getlist(
+                new_media = request.FILES.getlist(
                     "images"
                 )
 
-                total_images_after_update = (
-                    len(old_images) +
-                    len(new_images)
+                total_media_after_update = (
+                    len(old_media) +
+                    len(new_media)
                 )
 
-                if total_images_after_update < 3:
+                if total_media_after_update < 3:
 
                     raise serializers.ValidationError({
 
                         "images": (
-                            "Minimum 3 property images are required."
+                            "Minimum 3 images/videos are required."
                         )
 
                     })
 
-                if total_images_after_update > 10:
+                if total_media_after_update > 10:
 
                     raise serializers.ValidationError({
 
                         "images": (
-                            "Maximum 10 property images are allowed."
+                            "Maximum 10 images/videos are allowed."
                         )
 
                     })
@@ -2849,34 +2950,178 @@ class AgentPropertySerializer(serializers.ModelSerializer):
     # UPDATE
     # =====================================================
 
+    # def update(self, instance, validated_data):
+
+    #     request = self.context.get("request")
+
+    #     validated_data = self.handle_foreign_keys(
+    #         validated_data
+    #     )
+
+    #     for attr, value in validated_data.items():
+
+    #         setattr(instance, attr, value)
+
+    #     if request and request.FILES.get("image"):
+
+    #         instance.image = request.FILES.get(
+    #             "image"
+    #         )
+
+    #     instance.save()
+    #     if request:
+
+    #         old_images = request.data.getlist(
+    #             "images"
+    #         )
+    #         new_images = request.FILES.getlist(
+    #             "images"
+    #         )
+
+    #         for img_obj in instance.images.all():
+
+    #             try:
+
+    #                 image_url = request.build_absolute_uri(
+    #                     img_obj.image.url
+    #                 )
+
+    #             except Exception:
+    #                 continue
+
+    #             # keep existing image
+    #             if image_url in old_images:
+    #                 continue
+
+    #             # skip uploaded file object
+    #             if any(
+    #                 hasattr(i, "name")
+    #                 for i in old_images
+    #             ):
+    #                 continue
+
+    #             # delete removed image
+    #             img_obj.delete()
+
+    #         if new_images:
+
+    #             AgentPropertyImage.objects.bulk_create([
+
+    #                 AgentPropertyImage(
+    #                     property=instance,
+    #                     image=img
+    #                 )
+
+    #                 for img in new_images
+    #             ])
+
+    #     self.handle_related_fields(
+    #         instance
+    #     )
+
+    #     return instance
+
+    @transaction.atomic
     def update(self, instance, validated_data):
 
         request = self.context.get("request")
+
+        def get_media_type(media):
+
+            file_name = media.name.lower()
+            content_type = (
+                getattr(media, "content_type", "") or ""
+            ).lower()
+
+            image_extensions = (
+                ".jpg", ".jpeg", ".png", ".webp",
+                ".gif", ".bmp", ".tif", ".tiff"
+            )
+
+            video_extensions = (
+                ".mp4", ".mov", ".avi", ".mkv",
+                ".webm", ".m4v", ".mpeg", ".mpg"
+            )
+
+            if file_name.endswith(image_extensions):
+                return "image"
+
+            if file_name.endswith(video_extensions):
+                return "video"
+
+            if content_type.startswith("image/"):
+                return "image"
+
+            if content_type.startswith("video/"):
+                return "video"
+
+            return None
 
         validated_data = self.handle_foreign_keys(
             validated_data
         )
 
+        # Avoid assigning the same uploaded image twice
+        validated_data.pop("image", None)
+
         for attr, value in validated_data.items():
 
             setattr(instance, attr, value)
 
-        if request and request.FILES.get("image"):
-
-            instance.image = request.FILES.get(
-                "image"
-            )
-
-        instance.save()
+        # Update main image separately
         if request:
 
-            old_images = request.data.getlist(
-                "images"
-            )
-            new_images = request.FILES.getlist(
-                "images"
-            )
+            main_image = request.FILES.get("image")
 
+            if main_image:
+
+                if get_media_type(main_image) != "image":
+
+                    raise serializers.ValidationError({
+                        "image": "Only image files are allowed."
+                    })
+
+                instance.image = main_image
+
+        instance.save()
+
+        if request:
+
+            # Existing media URLs
+            old_media = request.data.getlist("images")
+
+            old_media_urls = {
+                item.strip()
+                for item in old_media
+                if isinstance(item, str) and item.strip()
+            }
+
+            # Newly uploaded files
+            new_files = request.FILES.getlist("images")
+
+            image_files = []
+            video_files = []
+
+            # Separate images and videos
+            for media in new_files:
+
+                media_type = get_media_type(media)
+
+                if media_type == "image":
+
+                    image_files.append(media)
+
+                elif media_type == "video":
+
+                    video_files.append(media)
+
+                else:
+
+                    raise serializers.ValidationError({
+                        "images": f"Unsupported file: {media.name}"
+                    })
+
+            # Delete removed images
             for img_obj in instance.images.all():
 
                 try:
@@ -2888,38 +3133,52 @@ class AgentPropertySerializer(serializers.ModelSerializer):
                 except Exception:
                     continue
 
-                # keep existing image
-                if image_url in old_images:
-                    continue
+                if image_url not in old_media_urls:
+                    img_obj.delete()
 
-                # skip uploaded file object
-                if any(
-                    hasattr(i, "name")
-                    for i in old_images
-                ):
-                    continue
+            # Delete removed videos
+            for video_obj in instance.videos.all():
 
-                # delete removed image
-                img_obj.delete()
+                try:
 
-            if new_images:
-
-                AgentPropertyImage.objects.bulk_create([
-
-                    AgentPropertyImage(
-                        property=instance,
-                        image=img
+                    video_url = request.build_absolute_uri(
+                        video_obj.video.url
                     )
 
-                    for img in new_images
-                ])
+                except Exception:
+                    continue
 
-        self.handle_related_fields(
-            instance
-        )
+                if video_url not in old_media_urls:
+                    video_obj.delete()
+
+            # Upload images
+            for img in image_files:
+
+                AgentPropertyImage.objects.create(
+                    property=instance,
+                    image=img
+                )
+
+            # Upload videos
+            for video in video_files:
+
+                AgentPropertyVideo.objects.create(
+                    property=instance,
+                    video=video
+                )
+
+            # Set first image as main image if empty
+            if not instance.image and instance.images.exists():
+
+                instance.image = instance.images.first().image
+
+                instance.save(
+                    update_fields=["image"]
+                )
+
+        self.handle_related_fields(instance)
 
         return instance
-
     # def update(self, instance, validated_data):
 
     #     validated_data = self.handle_foreign_keys(
@@ -4305,34 +4564,34 @@ class AgentPropertySerializer(serializers.ModelSerializer):
     # OTHER FIELDS
     # =====================================================
 
-    def get_images(self, obj):
+    # def get_images(self, obj):
 
-        request = self.context.get("request")
+    #     request = self.context.get("request")
 
-        images = obj.images.all()
+    #     images = obj.images.all()
 
-        if not images:
-            return []
+    #     if not images:
+    #         return []
 
-        if request:
+    #     if request:
 
-            return [
+    #         return [
 
-                request.build_absolute_uri(
-                    i.image.url
-                )
+    #             request.build_absolute_uri(
+    #                 i.image.url
+    #             )
 
-                for i in images
-                if i.image
-            ]
+    #             for i in images
+    #             if i.image
+    #         ]
 
-        return [
+    #     return [
 
-            i.image.url
+    #         i.image.url
 
-            for i in images
-            if i.image
-        ]
+    #         for i in images
+    #         if i.image
+    #     ]
     
     def get_image(self, obj):
 
@@ -4352,6 +4611,52 @@ class AgentPropertySerializer(serializers.ModelSerializer):
             if request
             else obj.image.url
         )
+
+    def get_images(self, obj):
+
+        request = self.context.get("request")
+
+        media_list = []
+
+        # Get all images
+        for image_obj in obj.images.all():
+
+            if not image_obj.image:
+                continue
+
+            try:
+                image_url = image_obj.image.url
+
+                if request:
+                    image_url = request.build_absolute_uri(
+                        image_url
+                    )
+
+                media_list.append(image_url)
+
+            except Exception:
+                continue
+
+        # Get all videos
+        for video_obj in obj.videos.all():
+
+            if not video_obj.video:
+                continue
+
+            try:
+                video_url = video_obj.video.url
+
+                if request:
+                    video_url = request.build_absolute_uri(
+                        video_url
+                    )
+
+                media_list.append(video_url)
+
+            except Exception:
+                continue
+
+        return media_list
 
 
 class AgentPropertyEnquirySerializer(serializers.ModelSerializer):
@@ -6359,6 +6664,28 @@ class UserPropertySerializer(serializers.ModelSerializer):
 
         return value
 
+    # def validate_subcategory(self, value):
+
+    #     value = str(value).strip()
+
+    #     if not value:
+
+    #         raise serializers.ValidationError(
+    #             "Subcategory is required."
+    #         )
+
+    #     sub_obj = Subcategory.objects.filter(
+    #         name__iexact=value
+    #     ).first()
+
+    #     if not sub_obj:
+
+    #         raise serializers.ValidationError(
+    #             "Invalid subcategory."
+    #         )
+
+    #     return value
+
     def validate_subcategory(self, value):
 
         value = str(value).strip()
@@ -6369,9 +6696,21 @@ class UserPropertySerializer(serializers.ModelSerializer):
                 "Subcategory is required."
             )
 
-        sub_obj = Subcategory.objects.filter(
-            name__iexact=value
-        ).first()
+        sub_obj = None
+
+        # First check using subcategory ID
+        if value.isdigit():
+
+            sub_obj = Subcategory.objects.filter(
+                pk=value
+            ).first()
+
+        # If not found, check using subcategory name
+        if not sub_obj:
+
+            sub_obj = Subcategory.objects.filter(
+                name__iexact=value
+            ).first()
 
         if not sub_obj:
 
@@ -6379,7 +6718,29 @@ class UserPropertySerializer(serializers.ModelSerializer):
                 "Invalid subcategory."
             )
 
-        return value
+        return sub_obj
+
+    # def validate_purpose(self, value):
+
+    #     value = str(value).strip()
+
+    #     if not value:
+
+    #         raise serializers.ValidationError(
+    #             "Purpose is required."
+    #         )
+
+    #     pur_obj = Purpose.objects.filter(
+    #         name__iexact=value
+    #     ).first()
+
+    #     if not pur_obj:
+
+    #         raise serializers.ValidationError(
+    #             "Invalid purpose."
+    #         )
+
+    #     return value
 
     def validate_purpose(self, value):
 
@@ -6391,17 +6752,29 @@ class UserPropertySerializer(serializers.ModelSerializer):
                 "Purpose is required."
             )
 
-        pur_obj = Purpose.objects.filter(
-            name__iexact=value
-        ).first()
+        purpose_obj = None
 
-        if not pur_obj:
+        # Check using ID
+        if value.isdigit():
+
+            purpose_obj = Purpose.objects.filter(
+                pk=value
+            ).first()
+
+        # Check using name
+        if not purpose_obj:
+
+            purpose_obj = Purpose.objects.filter(
+                name__iexact=value
+            ).first()
+
+        if not purpose_obj:
 
             raise serializers.ValidationError(
                 "Invalid purpose."
             )
 
-        return value
+        return purpose_obj
 
     def validate(self, attrs):
 
@@ -6785,7 +7158,10 @@ class UserPropertySerializer(serializers.ModelSerializer):
             new_images = request.FILES.getlist("images")
 
             existing_images = instance.images.all()
+            existing_videos = instance.videos.all()
+
             kept_images = []
+            kept_videos = []
 
             for img_obj in existing_images:
 
@@ -6796,24 +7172,41 @@ class UserPropertySerializer(serializers.ModelSerializer):
                 if image_url in old_images:
 
                     kept_images.append(img_obj)
-            total_images_after_update = (
-                len(kept_images) + len(new_images)
-            )
 
-            # if total_images_after_update == 0:
+            # CHECK EXISTING VIDEOS
+            for video_obj in existing_videos:
 
-            #     raise serializers.ValidationError({
+                video_url = request.build_absolute_uri(
+                    video_obj.video.url
+                )
 
-            #         "images": (
-            #             "At least one property image is required."
-            #         )
+                if video_url in old_images:
 
-            #     })
+                    kept_videos.append(video_obj)
+
+            # SEPARATE NEW IMAGES AND VIDEOS
+            new_image_files = []
+            new_video_files = []
+
+            for media in new_images:
+
+                if media.content_type.startswith("image/"):
+
+                    new_image_files.append(media)
+
+                elif media.content_type.startswith("video/"):
+
+                    new_video_files.append(media)
+
+                else:
+
+                    raise serializers.ValidationError({
+                        "images": "Only image and video files are allowed."
+                    })
 
             total_images_after_update = (
                 len(old_images) + len(new_images)
             )
-
 
             if total_images_after_update < 3:
 
@@ -6846,17 +7239,122 @@ class UserPropertySerializer(serializers.ModelSerializer):
                     if image_url not in old_images:
 
                         img_obj.delete()
-            if new_images:
 
-                PropertyImage.objects.bulk_create([
+                # DELETE REMOVED VIDEOS
+                for video_obj in existing_videos:
 
-                    PropertyImage(
+                    video_url = request.build_absolute_uri(
+                        video_obj.video.url
+                    )
+
+                    if video_url not in old_images:
+
+                        video_obj.delete()
+
+            # SAVE NEW IMAGES
+            if new_image_files:
+
+                for img in new_image_files:
+
+                    PropertyImage.objects.create(
                         property=instance,
                         image=img
                     )
 
-                    for img in new_images
-                ])
+            # SAVE NEW VIDEOS
+            if new_video_files:
+
+                for video in new_video_files:
+
+                    PropertyVideo.objects.create(
+                        property=instance,
+                        video=video
+                    )
+
+        return super().update(instance, validated_data)
+
+    # def update(self, instance, validated_data):
+
+    #     request = self.context.get("request")
+    #     if request:
+
+    #         old_images = request.data.getlist("images")
+
+    #         new_images = request.FILES.getlist("images")
+
+    #         existing_images = instance.images.all()
+    #         kept_images = []
+
+    #         for img_obj in existing_images:
+
+    #             image_url = request.build_absolute_uri(
+    #                 img_obj.image.url
+    #             )
+
+    #             if image_url in old_images:
+
+    #                 kept_images.append(img_obj)
+    #         total_images_after_update = (
+    #             len(kept_images) + len(new_images)
+    #         )
+
+    #         # if total_images_after_update == 0:
+
+    #         #     raise serializers.ValidationError({
+
+    #         #         "images": (
+    #         #             "At least one property image is required."
+    #         #         )
+
+    #         #     })
+
+    #         total_images_after_update = (
+    #             len(old_images) + len(new_images)
+    #         )
+
+
+    #         if total_images_after_update < 3:
+
+    #             raise serializers.ValidationError({
+
+    #                 "images": (
+    #                     "Minimum 3 property images are required."
+    #                 )
+
+    #             })
+
+    #         if total_images_after_update > 10:
+
+    #             raise serializers.ValidationError({
+
+    #                 "images": (
+    #                     "Maximum 10 property images are allowed."
+    #                 )
+
+    #             })
+
+    #         if "images" in request.data:
+
+    #             for img_obj in existing_images:
+
+    #                 image_url = request.build_absolute_uri(
+    #                     img_obj.image.url
+    #                 )
+
+    #                 if image_url not in old_images:
+
+    #                     img_obj.delete()
+    #         if new_images:
+
+    #             PropertyImage.objects.bulk_create([
+
+    #                 PropertyImage(
+    #                     property=instance,
+    #                     image=img
+    #                 )
+
+    #                 for img in new_images
+    #             ])
 
         # if request:
 
@@ -7702,30 +8200,63 @@ class UserPropertySerializer(serializers.ModelSerializer):
 
         return data
 
-
-
     def get_images(self, obj):
 
         request = self.context.get("request")
 
         images = obj.images.all()
+        videos = obj.videos.all()
 
-        if not images:
-            return []
+        media_urls = []
 
-        if request:
+        # GET IMAGES
+        for img in images:
 
-            return [
-                request.build_absolute_uri(i.image.url)
-                for i in images
-                if i.image
-            ]
+            if img.image:
 
-        return [
-            i.image.url
-            for i in images
-            if i.image
-        ]
+                if request:
+                    media_urls.append(
+                        request.build_absolute_uri(img.image.url)
+                    )
+                else:
+                    media_urls.append(img.image.url)
+
+        # GET VIDEOS
+        for video in videos:
+
+            if video.video:
+
+                if request:
+                    media_urls.append(
+                        request.build_absolute_uri(video.video.url)
+                    )
+                else:
+                    media_urls.append(video.video.url)
+
+        return media_urls
+
+    # def get_images(self, obj):
+
+    #     request = self.context.get("request")
+
+    #     images = obj.images.all()
+
+    #     if not images:
+    #         return []
+
+    #     if request:
+
+    #         return [
+    #             request.build_absolute_uri(i.image.url)
+    #             for i in images
+    #             if i.image
+    #         ]
+
+    #     return [
+    #         i.image.url
+    #         for i in images
+    #         if i.image
+    #     ]
 
     # def get_image(self, obj):
 

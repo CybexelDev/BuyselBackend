@@ -236,11 +236,11 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 #
 SESSION_ENGINE = 'django.contrib.sessions.backends.db'  # Make sure this is set to use the database
 SESSION_COOKIE_NAME = 'sessionid'  # The cookie name for sessions
-SESSION_EXPIRE_AT_BROWSER_CLOSE = True  # Optional: Automatically clear session when the browser is closed
+SESSION_EXPIRE_AT_BROWSER_CLOSE = False  # Optional: Automatically clear session when the browser is closed
 SESSION_COOKIE_AGE = 60 * 30  # 30 minutes session timeout (in seconds)
 
-SESSION_COOKIE_SAMESITE = "None"
-SESSION_COOKIE_SECURE = True
+SESSION_COOKIE_SAMESITE = "Lax"
+SESSION_COOKIE_SECURE = False
 
 # SESSION_COOKIE_SAMESITE = "Lax"
 # SESSION_COOKIE_SECURE = False

@@ -192,6 +192,7 @@ def superuser_login_view(request):
                         holder.rate_limit = 0
                         holder.save()
                     login(request, user)
+                    
                     return redirect(reverse("dashboard"))  
                 else:
                     if holder:
@@ -907,6 +908,7 @@ def add_property(request):
 
                     user = UserCreate.objects.get(id=user_id)
                 uploaded_images = request.FILES.getlist("images")
+                uploaded_videos = request.FILES.getlist("videos")
                 if not uploaded_images:
                     messages.error(request, "Upload minimum one image")
                     return redirect("add_property")
@@ -916,8 +918,39 @@ def add_property(request):
                         compress_image(image)
                         for image in uploaded_images
                     ]
+
                 except ValueError as e:
                     messages.error(request, str(e))
+                    return redirect("add_property")
+
+                # ================= VIDEO VALIDATION =================
+
+            MAX_VIDEO_SIZE = 100 * 1024 * 1024  # 100 MB
+
+            allowed_video_types = [
+                "video/mp4",
+                "video/webm",
+                "video/quicktime",
+            ]
+
+            for video in uploaded_videos:
+
+                if video.content_type not in allowed_video_types:
+
+                    messages.error(
+                        request,
+                        "Only MP4, WEBM and MOV videos are allowed."
+                    )
+
+                    return redirect("add_property")
+
+                if video.size > MAX_VIDEO_SIZE:
+
+                    messages.error(
+                        request,
+                        "Each video must be below 100 MB."
+                    )
+
                     return redirect("add_property")
 
                 main_image = uploaded_images[0]
@@ -1079,6 +1112,12 @@ def add_property(request):
                         image=img
                     )
 
+                for video in uploaded_videos:
+                    PropertyVideo.objects.create(
+                        property=property_obj,
+                        video=video
+                    )
+
                 create_admin_notification(
                     "Property Added",
                     f"Property #{property_obj.id} • {property_obj.label or 'Unnamed Property'} was added successfully.",
@@ -1172,6 +1211,13 @@ def get_property(request, property_id):
             "images": [
                 {"id": img.id, "url": img.image.url}
                 for img in property_obj.images.all()
+            ],
+            "videos": [
+                {
+                    "id": video.id,
+                    "url": video.video.url
+                }
+                for video in property_obj.videos.all()
             ],
         }
     )
@@ -1514,6 +1560,116 @@ def edit_property(request, property_id):
         for image in uploaded_images:
             image.seek(0)
             PropertyImage.objects.create(property=property_obj, image=image)
+
+        deleted_videos = request.POST.get("deleted_videos", "")
+
+        if deleted_videos:
+
+            ids = [
+                i.strip()
+                for i in deleted_videos.split(",")
+                if i.strip()
+            ]
+
+            videos_to_delete = PropertyVideo.objects.filter(
+                property=property_obj,
+                id__in=ids
+            )
+
+            import cloudinary.uploader
+
+            for video_obj in videos_to_delete:
+
+                if video_obj.video:
+
+                    cloudinary.uploader.destroy(
+                        video_obj.video.public_id,
+                        resource_type="video"
+                    )
+
+                video_obj.delete()
+
+        # ================= UPLOAD NEW VIDEOS =================
+
+                # ================= VIDEO VALIDATION =================
+
+        uploaded_videos = request.FILES.getlist("videos")
+
+        MAX_VIDEO_SIZE = 100 * 1024 * 1024
+
+        allowed_video_types = [
+            "video/mp4",
+            "video/webm",
+            "video/quicktime",
+        ]
+
+        for video in uploaded_videos:
+
+            if video.content_type not in allowed_video_types:
+                messages.error(
+                    request,
+                    "Only MP4, WEBM and MOV videos are allowed."
+                )
+                return redirect("add_property")
+
+            if video.size > MAX_VIDEO_SIZE:
+                messages.error(
+                    request,
+                    "Each video must be below 100 MB."
+                )
+                return redirect("add_property")
+
+        # ================= DELETE EXISTING VIDEOS =================
+
+        deleted_videos = request.POST.get("deleted_videos", "")
+
+        if deleted_videos:
+
+            ids = [
+                i.strip()
+                for i in deleted_videos.split(",")
+                if i.strip().isdigit()
+            ]
+
+            videos_to_delete = PropertyVideo.objects.filter(
+                property=property_obj,
+                id__in=ids
+            )
+
+            import cloudinary.uploader
+
+            for video_obj in videos_to_delete:
+
+                if video_obj.video and video_obj.video.public_id:
+
+                    result = cloudinary.uploader.destroy(
+                        video_obj.video.public_id,
+                        resource_type="video"
+                    )
+
+                    if result.get("result") not in ["ok", "not found"]:
+                        raise Exception(
+                            f"Could not delete video {video_obj.id} from Cloudinary."
+                        )
+
+                video_obj.delete()
+
+        # ================= UPLOAD NEW VIDEOS =================
+
+        for video in uploaded_videos:
+
+            video.seek(0)
+
+            video_obj = PropertyVideo.objects.create(
+                property=property_obj,
+                video=video
+            )
+
+            print(
+                "NEW VIDEO SAVED:",
+                video_obj.id,
+                video_obj.video.url
+            )
 
         create_admin_notification(
             "Property Updated",
@@ -4472,14 +4628,12 @@ def agent_property_dashboard(request):
         "expired_count": expired_count,
         "featured_properties": AgentProperty.objects.filter(
             is_featured=True,
-            deleted=False,
-            secret=False
+            deleted=False
         ).count(),
 
         "paid_properties": AgentProperty.objects.filter(
             paid=True,
-            deleted=False,
-            secret=False
+            deleted=False
         ).count(),
 
         "search": search,
@@ -4588,6 +4742,14 @@ def add_agent_property(request):
 
         property_obj.agent = agent
 
+        if not agent:
+            messages.error(
+                request,
+                "Please select a valid agent. Property was not added."
+            )
+
+            return redirect("agent_property_dashboard")
+
         property_obj.subscription = None
 
         property_obj.paid = (
@@ -4618,6 +4780,37 @@ def add_agent_property(request):
         if duration_days:
             property_obj.duration_days = int(duration_days)
 
+        # ================= VALIDATE VIDEOS =================
+
+        videos = request.FILES.getlist("videos")
+
+        MAX_VIDEO_SIZE = 100 * 1024 * 1024  # 100 MB
+
+        allowed_video_types = [
+            "video/mp4",
+            "video/webm",
+            "video/quicktime",
+        ]
+
+        for video in videos:
+
+            if video.content_type not in allowed_video_types:
+
+                messages.error(
+                    request,
+                    "Only MP4, WEBM and MOV videos are allowed."
+                )
+
+                return redirect("agent_property_dashboard")
+
+            if video.size > MAX_VIDEO_SIZE:
+
+                messages.error(
+                    request,
+                    f"Video '{video.name}' exceeds the 100 MB limit."
+                )
+
+                return redirect("agent_property_dashboard")
 
         property_obj.full_clean()
 
@@ -4666,6 +4859,14 @@ def add_agent_property(request):
             AgentPropertyImage.objects.create(
                 property=property_obj,
                 image=image
+            )
+
+        for video in videos:
+            video.seek(0)
+
+            AgentPropertyVideo.objects.create(
+                property=property_obj,
+                video=video
             )
 
         if property_obj.subcategory:
@@ -4819,6 +5020,29 @@ def get_agent_property(request, id):
             url = str(image.image)
         images.append({"id": str(image.id), "url": url})
 
+    # ================= GET PROPERTY VIDEOS =================
+
+    videos = []
+
+    video_objects = AgentPropertyVideo.objects.filter(
+        property_id=property.id
+    ).order_by("created_at")
+
+    for video in video_objects:
+
+        if not video.video:
+            continue
+
+        try:
+            video_url = video.video.url
+
+            videos.append({
+                "id": str(video.id),
+                "url": video_url
+            })
+
+        except Exception as e:
+            print(f"Video URL Error: {e}")
 
     amenities = []
     for amenity in property.amenities.all():
@@ -4873,6 +5097,7 @@ def get_agent_property(request, id):
             "selling_points": selling_points,
             "landmarks": landmarks,
             "images": images,
+            "videos": videos,
         }
     )
 
@@ -4888,6 +5113,30 @@ def edit_agent_property(request, id):
         with transaction.atomic():
 
             property.category_id = request.POST.get("category") or None
+
+            # ================= VALIDATE VIDEOS =================
+            videos = request.FILES.getlist("videos")
+
+            MAX_VIDEO_SIZE = 100 * 1024 * 1024  # 100 MB
+
+            allowed_video_types = [
+                "video/mp4",
+                "video/webm",
+                "video/quicktime",
+            ]
+
+            for video in videos:
+
+                if video.content_type not in allowed_video_types:
+                    raise ValueError(
+                        f"Invalid video format: {video.name}. "
+                        "Only MP4, WEBM and MOV videos are allowed."
+                    )
+
+                if video.size > MAX_VIDEO_SIZE:
+                    raise ValueError(
+                        f"Video '{video.name}' exceeds the 100 MB limit."
+                    )
 
             property.subcategory_id = request.POST.get("subcategory") or None
 
@@ -5116,6 +5365,48 @@ def edit_agent_property(request, id):
                     image=image
                 )
 
+            deleted_videos = request.POST.get(
+                "deleted_videos", ""
+            )
+
+            if deleted_videos:
+
+                deleted_video_ids = [
+                    video_id.strip()
+                    for video_id in deleted_videos.split(",")
+                    if video_id.strip()
+                ]
+
+                video_objects = AgentPropertyVideo.objects.filter(
+                    property=property,
+                    id__in=deleted_video_ids
+                )
+
+                for video_obj in video_objects:
+
+                    if video_obj.video:
+
+                        public_id = video_obj.video.public_id
+
+                        # Delete Cloudinary asset only after DB commit
+                        transaction.on_commit(
+                            lambda public_id=public_id:
+                                delete_cloudinary_video(public_id),
+                            robust=True
+                        )
+
+                    video_obj.delete()
+
+            # ================= UPLOAD NEW VIDEOS =================
+
+            for video in videos:
+
+                video.seek(0)
+
+                AgentPropertyVideo.objects.create(
+                    property=property,
+                    video=video
+                )
         messages.success(
             request,
             (
@@ -5149,6 +5440,27 @@ def expired_property_edit_delete(request, id):
         for img in property_obj.images.all():
 
             images.append({"id": img.id, "image": img.image.url})
+
+        # ================= EXISTING VIDEOS =================
+
+        videos = []
+
+        video_objects = PropertyVideo.objects.filter(
+            expired_property_id=property_obj.id
+        ).exclude(
+            video=""
+        )
+
+        for video_obj in video_objects:
+
+            try:
+                videos.append({
+                    "id": video_obj.id,
+                    "url": video_obj.video.url
+                })
+
+            except Exception as e:
+                print(f"Expired Property Video Error: {e}")
 
         amenities = list(property_obj.amenities.values_list("id", flat=True))
 
@@ -5239,6 +5551,7 @@ def expired_property_edit_delete(request, id):
                 "land_mark": property_obj.land_mark or [],
                 "amenities": amenities,
                 "images": images,
+                "videos": videos,
                 "dynamic_fields": dynamic_fields,
                 "user": (property_obj.user.id if property_obj.user else None),
                 "package": (property_obj.package.id if property_obj.package else None),
@@ -5251,6 +5564,33 @@ def expired_property_edit_delete(request, id):
         return JsonResponse(data)
 
     elif request.method == "POST":
+
+
+        # ================= VALIDATE NEW VIDEOS =================
+
+        uploaded_videos = request.FILES.getlist("videos")
+
+        allowed_types = [
+            "video/mp4",
+            "video/webm",
+            "video/quicktime",
+        ]
+
+        MAX_VIDEO_SIZE = 100 * 1024 * 1024
+
+        for video in uploaded_videos:
+
+            if video.content_type not in allowed_types:
+                return JsonResponse({
+                    "status": False,
+                    "message": "Only MP4, WEBM and MOV videos are allowed."
+                }, status=400)
+
+            if video.size > MAX_VIDEO_SIZE:
+                return JsonResponse({
+                    "status": False,
+                    "message": f"{video.name} exceeds the 100 MB limit."
+                }, status=400)
 
         property_obj.category_id = request.POST.get("category")
 
@@ -5327,6 +5667,51 @@ def expired_property_edit_delete(request, id):
         for image in request.FILES.getlist("images"):
 
             PropertyImage.objects.create(expired_property=property_obj, image=image)
+
+        
+        # ================= DELETE EXISTING VIDEOS =================
+
+        import json
+
+        deleted_videos = request.POST.get("deleted_videos", "[]")
+
+        try:
+            video_ids = json.loads(deleted_videos)
+
+            if not isinstance(video_ids, list):
+                video_ids = []
+
+        except (json.JSONDecodeError, TypeError):
+            video_ids = []
+
+        video_objects = PropertyVideo.objects.filter(
+            id__in=video_ids,
+            expired_property=property_obj
+        )
+
+        for video_obj in video_objects:
+
+            if video_obj.video:
+
+                try:
+                    cloudinary.uploader.destroy(
+                        video_obj.video.public_id,
+                        resource_type="video"
+                    )
+
+                except Exception as e:
+                    print(f"Cloudinary Video Delete Error: {e}")
+
+            video_obj.delete()
+
+        # ================= UPLOAD NEW VIDEOS =================
+
+        for video in uploaded_videos:
+
+            PropertyVideo.objects.create(
+                expired_property=property_obj,
+                video=video
+            )
 
         property_obj.selling_points = [
             point.strip()
@@ -5469,6 +5854,7 @@ def restore_expired_property(request, id):
                     "amenities",
                     "property_features__field",
                     "images",
+                    "videos",
                 ),
                 id=id,
             )
@@ -5579,6 +5965,12 @@ def restore_expired_property(request, id):
                     image=expired_image.image,
                     created_at=expired_image.created_at,
                 )
+            PropertyVideo.objects.filter(
+                expired_property=expired
+            ).update(
+                property=restored_property,
+                expired_property=None,
+            )
 
             expired.delete()
 
@@ -5693,6 +6085,22 @@ def expired_agent_property_detail(request, property_id):
         pk=property_id,
     )
 
+    videos = []
+
+    for video_obj in property_obj.videos.all():
+
+        if not video_obj.video:
+            continue
+
+        try:
+            videos.append({
+                "id": video_obj.id,
+                "url": video_obj.video.url,
+            })
+
+        except Exception as e:
+            print(f"Error loading expired agent property video: {e}")
+
     data = {
         "id": str(property_obj.id),
         "property_hash_id": property_obj.property_hash_id,
@@ -5728,6 +6136,7 @@ def expired_agent_property_detail(request, property_id):
         "market_staff": property_obj.market_staff or "",
         "duration_days": property_obj.duration_days,
         "image": (property_obj.image.url if property_obj.image else None),
+        "videos": videos,
         "screenshot": (
             property_obj.screenshot.url if property_obj.screenshot else None
         ),
@@ -5793,6 +6202,7 @@ def edit_expired_agent_property(request, property_id):
     content_type = request.content_type or ""
 
     uploaded_images = []
+    uploaded_videos = []
 
     if "multipart/form-data" in content_type:
 
@@ -5813,6 +6223,7 @@ def edit_expired_agent_property(request, property_id):
             "selling_points",
             "landmarks",
             "deleted_images",
+            "deleted_videos",
         ]
 
         for field_name in json_fields:
@@ -5830,6 +6241,7 @@ def edit_expired_agent_property(request, property_id):
                 data[field_name] = []
 
         uploaded_images = request.FILES.getlist("new_images")
+        uploaded_videos = request.FILES.getlist("new_videos")
 
     else:
 
@@ -6282,6 +6694,70 @@ def edit_expired_agent_property(request, property_id):
             property=property_obj, image=uploaded_image
         )
 
+    
+    # ========================================================
+    # DELETE EXISTING VIDEOS
+    # ========================================================
+
+    deleted_videos = data.get("deleted_videos", [])
+
+    if deleted_videos is None:
+        deleted_videos = []
+
+    if not isinstance(deleted_videos, list):
+        deleted_videos = [deleted_videos]
+
+    for video_id in deleted_videos:
+
+        if video_id in (None, ""):
+            continue
+
+        video_obj = AgentPropertyVideo.objects.filter(
+            pk=video_id,
+            expired_property=property_obj
+        ).first()
+
+        if not video_obj:
+            continue
+
+        try:
+            if video_obj.video and video_obj.video.public_id:
+
+                cloudinary.uploader.destroy(
+                    video_obj.video.public_id,
+                    resource_type="video",
+                    invalidate=True
+                )
+
+        except Exception as e:
+            print(f"Error deleting expired agent property video: {e}")
+
+        video_obj.delete()
+
+    # ========================================================
+    # UPLOAD NEW VIDEOS
+    # ========================================================
+
+    for uploaded_video in uploaded_videos:
+
+        if not uploaded_video:
+            continue
+
+        if not uploaded_video.content_type.startswith("video/"):
+
+            return JsonResponse(
+                {
+                    "success": False,
+                    "message": "Please upload valid video files."
+                },
+                status=400
+            )
+
+        AgentPropertyVideo.objects.create(
+            expired_property=property_obj,
+            video=uploaded_video
+        )
+
     return JsonResponse(
         {
             "success": True,
@@ -6290,6 +6766,8 @@ def edit_expired_agent_property(request, property_id):
             "agent_id": str(property_obj.agent_id) if property_obj.agent_id else None,
             "new_images": len(uploaded_images),
             "deleted_images": len(deleted_images),
+            "new_videos": len(uploaded_videos),
+            "deleted_videos": len(deleted_videos),
         }
     )
 
@@ -6316,6 +6794,7 @@ def restore_expired_agent_property(request, property_id):
             "amenities",
             "field_values",
             "images",
+            "videos",
             "selling_points",
             "landmarks",
         ),
@@ -6392,7 +6871,16 @@ def restore_expired_agent_property(request, property_id):
         AgentPropertyLandmark.objects.create(
             property=active_property, name=item.name, distance=item.distance
         )
+    # ========================================================
+    # RESTORE PROPERTY VIDEOS
+    # ========================================================
 
+    AgentPropertyVideo.objects.filter(
+        expired_property=expired
+    ).update(
+        property=active_property,
+        expired_property=None
+    )
     expired.delete()
 
     return JsonResponse(
@@ -6879,6 +7367,29 @@ def master_deleted_property_detail(request, kind, property_id):
         if image_url:
             images.append(image_url)
 
+    # ========================================================
+    # PROPERTY VIDEOS
+    # ========================================================
+
+    videos = []
+
+    if kind in ("agent", "expired_agent"):
+
+        for video_obj in obj.videos.all():
+
+            try:
+                video_url = video_obj.video.url
+
+            except (ValueError, AttributeError):
+                video_url = ""
+
+            if video_url:
+
+                videos.append({
+                    "id": video_obj.id,
+                    "url": video_url,
+                })
+
     context = {
         "row": row,
         "property": obj,
@@ -6887,6 +7398,7 @@ def master_deleted_property_detail(request, kind, property_id):
         "selling_points": selling_points,
         "landmarks": landmarks,
         "images": images,
+        "videos": videos,
         "amenities": obj.amenities.all(),
     }
 
@@ -6982,6 +7494,9 @@ def export_master_deleted_properties_excel(request):
         "Property Features",
         "Selling Points",
         "Landmarks",
+        "Video Count",
+        "Main Video URL",
+        "Additional Video URLs",
         "Main Image URL",
         "Additional Image URLs",
         "Notes",
@@ -7182,6 +7697,33 @@ def export_master_deleted_properties_excel(request):
             if url != main_image_url
         ]
 
+                # ================= PROPERTY VIDEOS =================
+
+        video_urls = []
+
+        if is_agent:
+            videos_manager = getattr(obj, "videos", None)
+
+            if videos_manager is not None:
+                for video_obj in videos_manager.all():
+                    try:
+                        video_url = video_obj.video.url
+                    except (ValueError, AttributeError):
+                        video_url = ""
+
+                    if video_url and video_url not in video_urls:
+                        video_urls.append(video_url)
+
+        video_count = len(video_urls)
+
+        main_video_url = (
+            video_urls[0]
+            if video_urls
+            else ""
+        )
+
+        additional_video_urls = video_urls[1:]
+
         category_name = get_related_name(obj, "category")
         subcategory_name = get_related_name(obj, "subcategory")
         purpose_name = get_related_name(obj, "purpose")
@@ -7228,6 +7770,9 @@ def export_master_deleted_properties_excel(request):
             landmarks,
             main_image_url,
             additional_image_urls,
+            video_count,
+            main_video_url,
+            additional_video_urls,
             notes,
         ]
 

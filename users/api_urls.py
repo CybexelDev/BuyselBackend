@@ -178,7 +178,6 @@ urlpatterns = [
         SecretUserLoginAPIView.as_view(),
         name="secret-user-login"
     ),
-
     path(
         "secret-users/manage/",
         SecretUserManageAPIView.as_view(),
@@ -229,6 +228,13 @@ urlpatterns = [
             AgentPropertyMarkAPIView.as_view(),
             name="agent-property-mark"
         ),
+    
+    path(
+        "agent/property-mark/<uuid:uuid_id>/",
+        AgentPropertyMarkDetailAPIView.as_view(),
+        name="agent-property-mark-detail"
+    ),
+
     
     # path(
     #     "properties/",

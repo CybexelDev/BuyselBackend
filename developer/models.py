@@ -2929,6 +2929,13 @@ class Property(models.Model):
                 image=img.image,
             )
 
+        for video_obj in self.videos.all():
+            if video_obj.video:
+                PropertyVideo.objects.create(
+                    expired_property=expired,
+                    video=video_obj.video.public_id
+                )
+
         # Delete only after everything has been copied
         Property.objects.filter(pk=self.pk).delete()
 

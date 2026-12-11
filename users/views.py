@@ -18,6 +18,7 @@ from .serializers import SingleBlogSerializer
 from rest_framework.exceptions import NotFound
 from django.conf import settings
 import uuid
+from django.http import QueryDict
 from itertools import chain
 from math import radians, sin, cos, sqrt, atan2
 from jwt.exceptions import (
@@ -130,6 +131,7 @@ razorpay_client = razorpay.Client(
         settings.RAZORPAY_KEY_SECRET
     )
 )
+from .image_compression import compress_video
 
 
 
@@ -7058,6 +7060,34 @@ class AgentPropertyAPIView(APIView):
                     "message": f"Unsupported file type: {media.name}"
                 }, status=400)
 
+        # --------------------------------------------------
+        # COMPRESS ALL VIDEOS BEFORE SAVING PROPERTY
+        # --------------------------------------------------
+
+        compressed_video_files = []
+
+        for video in video_files:
+
+            try:
+
+                compressed_video = compress_video(video)
+
+                if not compressed_video:
+                    raise ValueError("Video compression returned an empty file.")
+
+                compressed_video_files.append(compressed_video)
+
+            except (ValueError, RuntimeError, OSError) as exc:
+
+                return Response({
+                    "status": False,
+                    "message": (
+                        f"Unable to compress video '{video.name}'. "
+                        f"Please upload another video. Details: {str(exc)}"
+                    )
+                }, status=400)
+
+
         serializer = AgentPropertySerializer(
             data=request.data,
             context={
@@ -7288,12 +7318,6 @@ class AgentPropertyAPIView(APIView):
 
             for img in image_files:
 
-                print(
-                    "Image:", img.name,
-                    "| Size in KB:", round(img.size / 1024, 2),
-                    "| Content type:", img.content_type
-                )
-
                 AgentPropertyImage.objects.create(
                     property=property_obj,
                     image=img
@@ -7305,12 +7329,6 @@ class AgentPropertyAPIView(APIView):
             # --------------------------------------------------
 
             for video in video_files:
-
-                print(
-                    "Video:", video.name,
-                    "| Size in KB:", round(video.size / 1024, 2),
-                    "| Content type:", video.content_type
-                )
 
                 AgentPropertyVideo.objects.create(
                     property=property_obj,
@@ -7560,6 +7578,13 @@ class AgentPropertyDetailAPIView(APIView):
             request,
             id
         )
+        if not property_obj:
+
+            return Response({
+                "status": False,
+                "message": "Property not found"
+            }, status=404)
+
         agent = request.user
 
         active_subscriptions = Subscription.objects.filter(
@@ -7764,6 +7789,78 @@ class AgentPropertyDetailAPIView(APIView):
             'field_values'
         )
 
+        # --------------------------------------------------
+        # SEPARATE IMAGE AND VIDEO FILES
+        # --------------------------------------------------
+
+        uploaded_files = request.FILES.getlist("images")
+
+        image_files = []
+        video_files = []
+
+        for media in uploaded_files:
+
+            content_type = (
+                getattr(media, "content_type", "") or ""
+            ).lower()
+
+            file_name = media.name.lower()
+
+            if content_type.startswith("image/") or file_name.endswith((
+                ".jpg", ".jpeg", ".png", ".webp",
+                ".gif", ".bmp"
+            )):
+
+                image_files.append(media)
+
+            elif content_type.startswith("video/") or file_name.endswith((
+                ".mp4", ".mov", ".avi", ".mkv",
+                ".webm", ".m4v", ".mpeg", ".mpg"
+            )):
+
+                video_files.append(media)
+
+            else:
+
+                return Response({
+                    "status": False,
+                    "message": f"Unsupported file type: {media.name}"
+                }, status=400)
+
+
+        # --------------------------------------------------
+        # COMPRESS NEWLY UPLOADED VIDEOS
+        # --------------------------------------------------
+
+        compressed_video_files = []
+
+        for video in video_files:
+
+            try:
+                compressed_video = compress_video(video)
+
+                if not compressed_video or compressed_video.size == 0:
+                    raise ValueError("Compressed video is empty.")
+
+                # Ensure the compressed file is open and positioned at the beginning.
+                if compressed_video.file.closed:
+                    raise ValueError("Compressed video file is already closed.")
+
+                compressed_video.seek(0)
+
+                compressed_video_files.append(compressed_video)
+
+            except (ValueError, RuntimeError, OSError) as exc:
+
+                return Response({
+                    "status": False,
+                    "message": (
+                        f"Unable to compress video '{video.name}'. "
+                        f"Please upload another video. Details: {str(exc)}"
+                    )
+                }, status=400)
+
+
         serializer = AgentPropertySerializer(
             property_obj,
             data=request.data,
@@ -7777,117 +7874,191 @@ class AgentPropertyDetailAPIView(APIView):
             }
         )
 
+        # if serializer.is_valid():
+
+        #     property_obj = serializer.save()
+           
+        #     selected_subscription = None
+
+        #     for subscription in active_subscriptions:
+
+                
+
+        #         if subscription.edit_used < subscription.edit_limit:
+
+        #             selected_subscription = subscription
+
+        #             break
+
+        #     if not selected_subscription:
+
+        #         return Response({
+
+        #             "status": False,
+
+        #             "message": "No subscription has remaining edit limit."
+
+        #         }, status=400)
+
+        #     selected_subscription.edit_used += 1
+        #     selected_subscription.save()
+
+
+        #     # images = request.FILES.getlist('images')
+
+        #     # if images:
+
+        #     #     property_obj.images.all().delete()
+
+        #     #     for img in images:
+
+        #     #         AgentPropertyImage.objects.create(
+        #     #             property=property_obj,
+        #     #             image=img
+        #     #         )
+
+        #     #     first_image = property_obj.images.first()
+
+        #     #     if first_image:
+
+        #     #         property_obj.image = first_image.image
+        #     #         property_obj.save()
+
+        #     uploaded_files = request.FILES.getlist("images")
+
+        #     if uploaded_files:
+
+        #         image_files = []
+        #         video_files = []
+
+        #         # Separate images and videos
+        #         for media in uploaded_files:
+
+        #             file_name = media.name.lower()
+
+        #             content_type = (
+        #                 getattr(media, "content_type", "") or ""
+        #             ).lower()
+
+        #             if file_name.endswith((
+        #                 ".jpg", ".jpeg", ".png", ".webp",
+        #                 ".gif", ".bmp"
+        #             )) or content_type.startswith("image/"):
+
+        #                 image_files.append(media)
+
+        #             elif file_name.endswith((
+        #                 ".mp4", ".mov", ".avi", ".mkv",
+        #                 ".webm", ".m4v", ".mpeg", ".mpg"
+        #             )) or content_type.startswith("video/"):
+
+        #                 video_files.append(media)
+
+        #             else:
+
+        #                 return Response({
+        #                     "status": False,
+        #                     "message": f"Unsupported file type: {media.name}"
+        #                 }, status=status.HTTP_400_BAD_REQUEST)
+
+        #         # Delete existing images
+        #         if image_files:
+
+        #             property_obj.images.all().delete()
+
+        #         # Delete existing videos
+        #         if video_files:
+
+        #             property_obj.videos.all().delete()
+
+        #         # Save new images
+        #         for img in image_files:
+
+        #             AgentPropertyImage.objects.create(
+        #                 property=property_obj,
+        #                 image=img
+        #             )
+
+        #         # Save new videos
+        #         for video in video_files:
+
+        #             AgentPropertyVideo.objects.create(
+        #                 property=property_obj,
+        #                 video=video
+        #             )
+
+        #         # Update main image
+        #         first_image = property_obj.images.first()
+
+        #         if first_image:
+
+        #             property_obj.image = first_image.image
+
+        #             property_obj.save(
+        #                 update_fields=["image"]
+        #             )
+
+        #     return Response({
+
+        #         "status": True,
+        #         "message": "Property updated successfully",
+
+        #         "data": AgentPropertySerializer(
+        #             property_obj,
+        #             context={'request': request}
+        #         ).data
+        #     })
+
         if serializer.is_valid():
 
-            property_obj = serializer.save()
-           
+            # --------------------------------------------------
+            # CHECK SUBSCRIPTION BEFORE SAVING PROPERTY
+            # --------------------------------------------------
+
             selected_subscription = None
 
             for subscription in active_subscriptions:
 
-                
-
                 if subscription.edit_used < subscription.edit_limit:
 
                     selected_subscription = subscription
-
                     break
 
             if not selected_subscription:
 
                 return Response({
-
                     "status": False,
-
                     "message": "No subscription has remaining edit limit."
-
                 }, status=400)
 
+            # --------------------------------------------------
+            # SAVE PROPERTY DETAILS
+            # --------------------------------------------------
+
+            property_obj = serializer.save()
+
+            # --------------------------------------------------
+            # UPDATE SUBSCRIPTION EDIT COUNT
+            # --------------------------------------------------
+
             selected_subscription.edit_used += 1
-            selected_subscription.save()
+            selected_subscription.save(update_fields=["edit_used"])
 
+            # --------------------------------------------------
+            # REPLACE IMAGES ONLY IF NEW IMAGES ARE UPLOADED
+            # --------------------------------------------------
 
-            # images = request.FILES.getlist('images')
+            if image_files:
 
-            # if images:
+                property_obj.images.all().delete()
 
-            #     property_obj.images.all().delete()
-
-            #     for img in images:
-
-            #         AgentPropertyImage.objects.create(
-            #             property=property_obj,
-            #             image=img
-            #         )
-
-            #     first_image = property_obj.images.first()
-
-            #     if first_image:
-
-            #         property_obj.image = first_image.image
-            #         property_obj.save()
-
-            uploaded_files = request.FILES.getlist("images")
-
-            if uploaded_files:
-
-                image_files = []
-                video_files = []
-
-                # Separate images and videos
-                for media in uploaded_files:
-
-                    file_name = media.name.lower()
-
-                    content_type = (
-                        getattr(media, "content_type", "") or ""
-                    ).lower()
-
-                    if file_name.endswith((
-                        ".jpg", ".jpeg", ".png", ".webp",
-                        ".gif", ".bmp"
-                    )) or content_type.startswith("image/"):
-
-                        image_files.append(media)
-
-                    elif file_name.endswith((
-                        ".mp4", ".mov", ".avi", ".mkv",
-                        ".webm", ".m4v", ".mpeg", ".mpg"
-                    )) or content_type.startswith("video/"):
-
-                        video_files.append(media)
-
-                    else:
-
-                        return Response({
-                            "status": False,
-                            "message": f"Unsupported file type: {media.name}"
-                        }, status=status.HTTP_400_BAD_REQUEST)
-
-                # Delete existing images
-                if image_files:
-
-                    property_obj.images.all().delete()
-
-                # Delete existing videos
-                if video_files:
-
-                    property_obj.videos.all().delete()
-
-                # Save new images
                 for img in image_files:
+
+                    img.seek(0)
 
                     AgentPropertyImage.objects.create(
                         property=property_obj,
                         image=img
-                    )
-
-                # Save new videos
-                for video in video_files:
-
-                    AgentPropertyVideo.objects.create(
-                        property=property_obj,
-                        video=video
                     )
 
                 # Update main image
@@ -7901,11 +8072,31 @@ class AgentPropertyDetailAPIView(APIView):
                         update_fields=["image"]
                     )
 
-            return Response({
+            # --------------------------------------------------
+            # REPLACE VIDEOS ONLY IF NEW VIDEOS ARE UPLOADED
+            # --------------------------------------------------
 
+            if video_files:
+
+                property_obj.videos.all().delete()
+
+                for compressed_video in compressed_video_files:
+
+                    # Important: use compressed video, NOT original video.
+                    compressed_video.seek(0)
+
+                    AgentPropertyVideo.objects.create(
+                        property=property_obj,
+                        video=compressed_video
+                    )
+
+            # --------------------------------------------------
+            # SUCCESS RESPONSE
+            # --------------------------------------------------
+
+            return Response({
                 "status": True,
                 "message": "Property updated successfully",
-
                 "data": AgentPropertySerializer(
                     property_obj,
                     context={'request': request}
@@ -13159,6 +13350,65 @@ class UserPropertyDetailAPIView(APIView):
         FormParser,
     ]
 
+
+    def compress_uploaded_videos(self, request):
+
+        data = QueryDict("", mutable=True)
+
+        # Copy normal form fields without deep-copying uploaded files
+        for key in request.data.keys():
+
+            if key in request.FILES:
+                continue
+
+            values = request.data.getlist(key)
+
+            data.setlist(key, values)
+
+        # Process uploaded files separately
+        for field_name in request.FILES:
+
+            uploaded_files = request.FILES.getlist(field_name)
+
+            compressed_files = []
+
+            for uploaded_file in uploaded_files:
+
+                content_type = getattr(
+                    uploaded_file,
+                    "content_type",
+                    ""
+                ) or ""
+
+                if content_type.startswith("video/"):
+
+                    try:
+
+                        compressed_file = compress_video(
+                            uploaded_file
+                        )
+
+                        compressed_files.append(
+                            compressed_file
+                        )
+
+                    except (ValueError, RuntimeError) as exc:
+
+                        raise ValueError(str(exc))
+
+                else:
+
+                    compressed_files.append(uploaded_file)
+
+            if compressed_files:
+
+                data.setlist(
+                    field_name,
+                    compressed_files
+                )
+
+        return data
+
     def handle_exception(self, exc):
 
         if isinstance(exc, ParseError):
@@ -13399,11 +13649,25 @@ class UserPropertyDetailAPIView(APIView):
 
             }, status=status.HTTP_400_BAD_REQUEST)
 
-        data = (
-            request.data.dict()
-            if hasattr(request.data, "dict")
-            else request.data.copy()
-        )
+        # data = (
+        #     request.data.dict()
+        #     if hasattr(request.data, "dict")
+        #     else request.data.copy()
+        # )
+
+        try:
+
+            data = self.compress_uploaded_videos(request)
+
+        except (ValueError, RuntimeError) as exc:
+
+            return Response({
+
+                "status": False,
+
+                "message": str(exc)
+
+            }, status=status.HTTP_400_BAD_REQUEST)
         for field in [
             "id",
             "user",
@@ -15141,6 +15405,75 @@ class UserPropertyCreateAPIView(APIView):
 
             }, status=400)
 
+        # =================================================
+        # SEPARATE IMAGE AND VIDEO FILES
+        # =================================================
+
+        media_files = request.FILES.getlist("images")
+
+        image_files = []
+        video_files = []
+
+        for media in media_files:
+
+            content_type = (
+                getattr(media, "content_type", "") or ""
+            ).lower()
+
+            file_name = media.name.lower()
+
+            if content_type.startswith("image/") or file_name.endswith((
+                ".jpg", ".jpeg", ".png", ".webp",
+                ".gif", ".bmp"
+            )):
+
+                image_files.append(media)
+
+            elif content_type.startswith("video/") or file_name.endswith((
+                ".mp4", ".mov", ".avi", ".mkv",
+                ".webm", ".m4v", ".mpeg", ".mpg"
+            )):
+
+                video_files.append(media)
+
+            else:
+
+                return Response({
+                    "status": False,
+                    "message": f"Unsupported file type: {media.name}"
+                }, status=400)
+
+
+        # =================================================
+        # COMPRESS ALL UPLOADED VIDEOS
+        # =================================================
+
+        compressed_video_files = []
+
+        for video in video_files:
+
+            try:
+
+                compressed_video = compress_video(video)
+
+                if not compressed_video or compressed_video.size == 0:
+
+                    raise ValueError("Compressed video is empty.")
+
+                compressed_video.seek(0)
+
+                compressed_video_files.append(compressed_video)
+
+            except (ValueError, RuntimeError, OSError) as exc:
+
+                return Response({
+                    "status": False,
+                    "message": (
+                        f"Unable to compress video '{video.name}'. "
+                        f"Please upload another video. Details: {str(exc)}"
+                    )
+                }, status=400)
+
         active_subscription = get_available_subscription(
             user,
             category_name
@@ -15171,32 +15504,32 @@ class UserPropertyCreateAPIView(APIView):
 
             image = request.FILES.get("image")
 
-            media_files = request.FILES.getlist("images")
+            # media_files = request.FILES.getlist("images")
 
-            images = []
-            videos = []
+            # images = []
+            # videos = []
 
-            for media in media_files:
+            # for media in media_files:
 
-                content_type = media.content_type or ""
+            #     content_type = media.content_type or ""
 
-                if content_type.startswith("image/"):
+            #     if content_type.startswith("image/"):
 
-                    images.append(media)
+            #         images.append(media)
 
-                elif content_type.startswith("video/"):
+            #     elif content_type.startswith("video/"):
 
-                    videos.append(media)
+            #         videos.append(media)
 
-                else:
+            #     else:
 
-                    return Response({
+            #         return Response({
 
-                        "status": False,
+            #             "status": False,
 
-                        "message": "Only image and video files are allowed."
+            #             "message": "Only image and video files are allowed."
 
-                    }, status=400)
+            #         }, status=400)
 
             property_data = serializer.validated_data.copy()
 
@@ -15310,37 +15643,35 @@ class UserPropertyCreateAPIView(APIView):
 
             multiple_images = []
 
-            for img in images:
+            for img in image_files:
+
+                img.seek(0)
 
                 multiple_images.append({
-
                     "name": img.name,
-
                     "content": base64.b64encode(
                         img.read()
                     ).decode()
-
                 })
 
             property_data["multiple_images"] = multiple_images
 
 
             # =============================================
-            # STORE MULTIPLE VIDEOS IN REDIS
+            # STORE COMPRESSED VIDEOS IN REDIS
             # =============================================
 
             multiple_videos = []
 
-            for video in videos:
+            for video in compressed_video_files:
+
+                video.seek(0)
 
                 multiple_videos.append({
-
                     "name": video.name,
-
                     "content": base64.b64encode(
                         video.read()
                     ).decode()
-
                 })
 
             property_data["multiple_videos"] = multiple_videos
@@ -15453,53 +15784,77 @@ class UserPropertyCreateAPIView(APIView):
         #         for img in images
         #     ])
 
-        # =============================================
-        # MULTIPLE IMAGES AND VIDEOS
-        # =============================================
 
-        media_files = request.FILES.getlist("images")
+        # =================================================
+        # SAVE MULTIPLE IMAGES
+        # =================================================
 
-        for media in media_files:
+        for img in image_files:
 
-            content_type = media.content_type or ""
+            img.seek(0)
 
-            # =========================================
-            # SAVE IMAGES
-            # =========================================
+            PropertyImage.objects.create(
+                property=property_obj,
+                image=img
+            )
 
-            if content_type.startswith("image/"):
 
-                PropertyImage.objects.create(
+        # =================================================
+        # SAVE COMPRESSED VIDEOS
+        # =================================================
 
-                    property=property_obj,
+        for video in compressed_video_files:
 
-                    image=media
+            video.seek(0)
 
-                )
+            PropertyVideo.objects.create(
+                property=property_obj,
+                video=video
+            )
 
-            # =========================================
-            # SAVE VIDEOS
-            # =========================================
+        # media_files = request.FILES.getlist("images")
 
-            elif content_type.startswith("video/"):
+        # for media in media_files:
 
-                PropertyVideo.objects.create(
+        #     content_type = media.content_type or ""
 
-                    property=property_obj,
+        #     # =========================================
+        #     # SAVE IMAGES
+        #     # =========================================
 
-                    video=media
+        #     if content_type.startswith("image/"):
 
-                )
+        #         PropertyImage.objects.create(
 
-            else:
+        #             property=property_obj,
 
-                return Response({
+        #             image=media
 
-                    "status": False,
+        #         )
 
-                    "message": "Only image and video files are allowed."
+        #     # =========================================
+        #     # SAVE VIDEOS
+        #     # =========================================
 
-                }, status=400)
+        #     elif content_type.startswith("video/"):
+
+        #         PropertyVideo.objects.create(
+
+        #             property=property_obj,
+
+        #             video=media
+
+        #         )
+
+            # else:
+
+            #     return Response({
+
+            #         "status": False,
+
+            #         "message": "Only image and video files are allowed."
+
+            #     }, status=400)
 
         # =================================================
         # REFRESH COUNTS

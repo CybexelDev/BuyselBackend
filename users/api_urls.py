@@ -81,7 +81,7 @@ urlpatterns = [
     path("agent/change-password/", AgentChangePasswordAPI.as_view()),
     path("agent/refresh-token/", AgentTokenRefreshAPIView.as_view(), name="agent-refresh-token"),
     path('agent/profile/', AgentProfileAPIView.as_view(), name='agent-profile'),
-    path('agent/profile-frontend/<str:agent_code>/', PublicAgentProfileAPIView.as_view(), name='public-agent-profile'),
+    path('agent/profile-frontend/<str:agent_code>/', PublicAgentProfileAPIView.as_view(), name='public-agent-profile'), 
     path('agent/contact/<uuid:agent_id>/', AgentContactCreateAPIView.as_view()),
     path('agent/contacts/', AgentContactListAPIView.as_view()),
     path('agent/contact-delete/<uuid:id>/', AgentContactDeleteAPIView.as_view(), name='agent-contact-delete'),

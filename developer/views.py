@@ -35,6 +35,7 @@ from agents.models import (
     AgentPropertySellingPoint,
     AgentPropertyLandmark,
 )
+from django.core.files.uploadedfile import SimpleUploadedFile
 from developer.models import (
     ExpiredProperty,
     PropertyImage,
@@ -79,6 +80,7 @@ from developer.models import (
     SubcategoryField,
     AgentUserProfile,
 )
+import cloudinary.uploader
 from django.views.decorators.csrf import csrf_exempt
 from developer.models import (
     ExpiredProperty,
@@ -150,6 +152,7 @@ from django.utils import timezone
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
+from users.image_compression import compress_video
 
 #added by mehreena
 def create_admin_notification(title, message, notification_type="info"):
@@ -925,33 +928,58 @@ def add_property(request):
 
                 # ================= VIDEO VALIDATION =================
 
-            MAX_VIDEO_SIZE = 100 * 1024 * 1024  # 100 MB
+                MAX_VIDEO_SIZE = 100 * 1024 * 1024  # 100 MB
 
-            allowed_video_types = [
-                "video/mp4",
-                "video/webm",
-                "video/quicktime",
-            ]
+                allowed_video_types = [
+                    "video/mp4",
+                    "video/webm",
+                    "video/quicktime",
+                ]
+                compressed_videos = []
 
-            for video in uploaded_videos:
+                for video in uploaded_videos:
 
-                if video.content_type not in allowed_video_types:
+                    if video.content_type not in allowed_video_types:
 
-                    messages.error(
-                        request,
-                        "Only MP4, WEBM and MOV videos are allowed."
-                    )
+                        messages.error(
+                            request,
+                            "Only MP4, WEBM and MOV videos are allowed."
+                        )
 
-                    return redirect("add_property")
+                        return redirect("add_property")
 
-                if video.size > MAX_VIDEO_SIZE:
+                    if video.size > MAX_VIDEO_SIZE:
 
-                    messages.error(
-                        request,
-                        "Each video must be below 100 MB."
-                    )
+                        messages.error(
+                            request,
+                            "Each video must be below 100 MB."
+                        )
 
-                    return redirect("add_property")
+                        return redirect("add_property")
+
+                    try:
+                        # Compress video before saving
+                        compressed_video = compress_video(video)
+                        compressed_video.seek(0)
+                        video_data = compressed_video.read()
+                        if not video_data:
+                            raise ValueError("Compressed video is empty.")
+
+                        compressed_videos.append({
+                            "name": compressed_video.name,
+                            "content": video_data,
+                            "content_type": compressed_video.content_type,
+                        })
+                    except ValueError as e:
+
+                        messages.error(
+                            request,
+                            str(e)
+                        )
+
+                        return redirect("add_property")
+
+                uploaded_videos = compressed_videos
 
                 main_image = uploaded_images[0]
                 dynamic_features = []
@@ -1113,9 +1141,14 @@ def add_property(request):
                     )
 
                 for video in uploaded_videos:
+                    video_file = SimpleUploadedFile(
+                        name=video["name"],
+                        content=video["content"],
+                        content_type=video["content_type"]
+                    )
                     PropertyVideo.objects.create(
                         property=property_obj,
-                        video=video
+                        video=video_file
                     )
 
                 create_admin_notification(
@@ -1660,15 +1693,25 @@ def edit_property(request, property_id):
 
             video.seek(0)
 
-            video_obj = PropertyVideo.objects.create(
-                property=property_obj,
-                video=video
+            compressed_video = compress_video(video)
+
+            compressed_video.seek(0)
+            video_data = compressed_video.read()
+
+            if not video_data:
+                raise ValueError("Video compression failed. Empty video received.")
+
+            # Create a fresh file object for Cloudinary
+            video_file = SimpleUploadedFile(
+                name=compressed_video.name,
+                content=video_data,
+                content_type=compressed_video.content_type
             )
 
-            print(
-                "NEW VIDEO SAVED:",
-                video_obj.id,
-                video_obj.video.url
+            # Save compressed video
+            video_obj = PropertyVideo.objects.create(
+                property=property_obj,
+                video=video_file
             )
 
         create_admin_notification(
@@ -4812,6 +4855,28 @@ def add_agent_property(request):
 
                 return redirect("agent_property_dashboard")
 
+        compressed_videos = []
+
+        for video in videos:
+
+            video.seek(0)
+
+            compressed_video = compress_video(video)
+
+            compressed_video.seek(0)
+            video_data = compressed_video.read()
+
+            if not video_data:
+                raise ValueError(
+                    f"Video '{video.name}' compression failed."
+                )
+
+            compressed_videos.append({
+                "name": compressed_video.name,
+                "content": video_data,
+                "content_type": compressed_video.content_type,
+            })
+
         property_obj.full_clean()
 
         property_obj.save()
@@ -4861,12 +4926,17 @@ def add_agent_property(request):
                 image=image
             )
 
-        for video in videos:
-            video.seek(0)
+        for video in compressed_videos:
 
-            AgentPropertyVideo.objects.create(
+            video_file = SimpleUploadedFile(
+                name=video["name"],
+                content=video["content"],
+                content_type=video["content_type"]
+            )
+
+            video_obj = AgentPropertyVideo.objects.create(
                 property=property_obj,
-                video=video
+                video=video_file
             )
 
         if property_obj.subcategory:
@@ -5390,8 +5460,10 @@ def edit_agent_property(request, id):
 
                         # Delete Cloudinary asset only after DB commit
                         transaction.on_commit(
-                            lambda public_id=public_id:
-                                delete_cloudinary_video(public_id),
+                            lambda public_id=public_id: cloudinary.uploader.destroy(
+                                public_id,
+                                resource_type="video"
+                            ),
                             robust=True
                         )
 
@@ -5403,9 +5475,28 @@ def edit_agent_property(request, id):
 
                 video.seek(0)
 
-                AgentPropertyVideo.objects.create(
+                compressed_video = compress_video(video)
+
+                compressed_video.seek(0)
+
+                video_data = compressed_video.read()
+
+                if not video_data:
+                    raise ValueError(
+                        f"Video '{video.name}' compression failed."
+                    )
+
+                # Create a fresh file object for Cloudinary
+                video_file = SimpleUploadedFile(
+                    name=compressed_video.name,
+                    content=video_data,
+                    content_type=compressed_video.content_type
+                )
+
+                # Save compressed video
+                video_obj = AgentPropertyVideo.objects.create(
                     property=property,
-                    video=video
+                    video=video_file
                 )
         messages.success(
             request,
@@ -5708,10 +5799,45 @@ def expired_property_edit_delete(request, id):
 
         for video in uploaded_videos:
 
-            PropertyVideo.objects.create(
-                expired_property=property_obj,
-                video=video
-            )
+            # PropertyVideo.objects.create(
+            #     expired_property=property_obj,
+            #     video=video
+            # )
+            video.seek(0)
+
+            try:
+
+                # Compress uploaded video
+                compressed_video = compress_video(video)
+
+                compressed_video.seek(0)
+
+                video_data = compressed_video.read()
+
+                if not video_data:
+                    raise ValueError(
+                        f"Video '{video.name}' compression failed."
+                    )
+
+                # Create a fresh file object for Cloudinary
+                video_file = SimpleUploadedFile(
+                    name=compressed_video.name,
+                    content=video_data,
+                    content_type=compressed_video.content_type
+                )
+
+                # Save compressed video
+                video_obj = PropertyVideo.objects.create(
+                    expired_property=property_obj,
+                    video=video_file
+                )
+
+            except Exception as e:
+                raise ValueError(
+                    f"Unable to compress or upload video '{video.name}': {str(e)}"
+                )
+
+
 
         property_obj.selling_points = [
             point.strip()
@@ -6753,10 +6879,52 @@ def edit_expired_agent_property(request, property_id):
                 status=400
             )
 
-        AgentPropertyVideo.objects.create(
-            expired_property=property_obj,
-            video=uploaded_video
-        )
+        # AgentPropertyVideo.objects.create(
+        #     expired_property=property_obj,
+        #     video=uploaded_video
+        # )
+        try:
+
+            # Compress uploaded video
+            compressed_video = compress_video(uploaded_video)
+
+            if not compressed_video:
+                raise ValueError("Video compression failed.")
+
+            # Read compressed video content
+            compressed_video.seek(0)
+            video_data = compressed_video.read()
+
+            if not video_data:
+                raise ValueError("Compressed video is empty.")
+
+            # Reconstruct uploaded file
+            video_file = SimpleUploadedFile(
+                name=compressed_video.name,
+                content=video_data,
+                content_type=compressed_video.content_type or "video/mp4"
+            )
+
+            # Save compressed video
+            AgentPropertyVideo.objects.create(
+                expired_property=property_obj,
+                video=video_file
+            )
+
+        except Exception as e:
+
+            print(
+                f"Expired agent property video compression error: {e}"
+            )
+
+            return JsonResponse(
+                {
+                    "success": False,
+                    "message": f"Video compression failed: {str(e)}"
+                },
+                status=400
+            )
+
 
     return JsonResponse(
         {

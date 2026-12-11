@@ -6,7 +6,7 @@ import tempfile
 import json
 from PIL import Image, ImageOps, UnidentifiedImageError
 from django.core.files.uploadedfile import SimpleUploadedFile
-
+from static_ffmpeg import run
 
 MAX_IMAGE_SIZE = 120 * 1024
 MAX_VIDEO_SIZE = 25 * 1024 * 1024  

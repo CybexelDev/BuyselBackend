@@ -208,46 +208,6 @@ def superuser_login_view(request):
 
     return render(request, "auth/login.html", {"form": form})
 
-# def superuser_login_view(request):
-#     User = get_user_model()
-#     form = SuperuserLoginForm(request.POST or None)
-#     holder = User.objects.filter(is_superuser=True).first()
-
-#     if request.method == "POST":
-#         if (
-#             holder
-#             and holder.rate_limit >= 10
-#             and timezone.now() < holder.last_failed_login + timedelta(minutes=2)
-#         ):
-#             messages.error(request, "Too many failed attempts. Try again later.")
-#         else:
-#             if holder and holder.rate_limit >= 10:
-#                 holder.rate_limit = 0
-#                 holder.save()
-
-#             if form.is_valid():
-#                 username = form.cleaned_data["username"]
-#                 password = form.cleaned_data["password"]
-#                 user = authenticate(request, username=username, password=password)
-
-#                 if user and user.is_superuser:
-#                     if holder:
-#                         holder.rate_limit = 0
-#                         holder.save()
-#                     login(request, user)
-
-                    
-#                     return redirect(reverse("dashboard"))  
-#                 else:
-#                     if holder:
-#                         holder.rate_limit += 1
-#                         holder.last_failed_login = timezone.now()
-#                         holder.save()
-#                     messages.error(request, "Invalid credentials or not a superuser.")
-
-#     return render(request, "auth/login.html", {"form": form})
-
-
 def superuser_required(user):
     return user.is_authenticated and user.is_superuser
 

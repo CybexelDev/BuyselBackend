@@ -199,6 +199,15 @@ def superuser_login_view(request):
                         holder.rate_limit = 0
                         holder.save()
                     login(request, user)
+
+                    print("\n========== LOGIN SESSION DEBUG ==========")
+                    print("Login successful:", True)
+                    print("Session key:", request.session.session_key)
+                    print("Auth user ID:", request.session.get("_auth_user_id"))
+                    print("Auth backend:", request.session.get("_auth_user_backend"))
+                    print("User authenticated:", request.user.is_authenticated)
+                    print("User ID:", request.user.pk)
+                    print("=========================================\n")
                     
                     return redirect(reverse("dashboard"))  
                 else:

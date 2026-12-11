@@ -190,6 +190,10 @@ def superuser_login_view(request):
                 password = form.cleaned_data["password"]
                 user = authenticate(request, username=username, password=password)
 
+                if user:
+                    print("Is active:", user.is_active)
+                    print("Is superuser:", user.is_superuser)
+
                 if user and user.is_superuser:
                     if holder:
                         holder.rate_limit = 0

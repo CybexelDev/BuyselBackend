@@ -324,7 +324,6 @@ RAZORPAY_KEY_SECRET = os.getenv("RAZORPAY_KEY_SECRET")
 
 
 
-
 import os
 
 if os.environ.get("USE_REDIS") == "true":

@@ -217,6 +217,10 @@ def superuser_required(user):
 @never_cache
 @user_passes_test(superuser_required, login_url="superuser_login_view")
 def Dashboard(request):
+    print("User:", request.user)
+    print("Authenticated:", request.user.is_authenticated)
+    print("Superuser:", request.user.is_superuser)
+    print("User ID:", request.user.pk)
 
     total_active = Property.objects.filter(deleted=False).count()
     total_expired = ExpiredProperty.objects.filter(deleted=False).count()

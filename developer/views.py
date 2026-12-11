@@ -230,24 +230,12 @@ def superuser_login_view(request):
 #                 password = form.cleaned_data["password"]
 #                 user = authenticate(request, username=username, password=password)
 
-#                 if user:
-#                     print("Is active:", user.is_active)
-#                     print("Is superuser:", user.is_superuser)
-
 #                 if user and user.is_superuser:
 #                     if holder:
 #                         holder.rate_limit = 0
 #                         holder.save()
 #                     login(request, user)
 
-#                     print("\n========== LOGIN SESSION DEBUG ==========")
-#                     print("Login successful:", True)
-#                     print("Session key:", request.session.session_key)
-#                     print("Auth user ID:", request.session.get("_auth_user_id"))
-#                     print("Auth backend:", request.session.get("_auth_user_backend"))
-#                     print("User authenticated:", request.user.is_authenticated)
-#                     print("User ID:", request.user.pk)
-#                     print("=========================================\n")
                     
 #                     return redirect(reverse("dashboard"))  
 #                 else:
@@ -266,10 +254,6 @@ def superuser_required(user):
 @never_cache
 @user_passes_test(superuser_required, login_url="superuser_login_view")
 def Dashboard(request):
-    print("User:", request.user)
-    print("Authenticated:", request.user.is_authenticated)
-    print("Superuser:", request.user.is_superuser)
-    print("User ID:", request.user.pk)
 
     total_active = Property.objects.filter(deleted=False).count()
     total_expired = ExpiredProperty.objects.filter(deleted=False).count()

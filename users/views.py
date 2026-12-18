@@ -18022,7 +18022,6 @@ class ToggleSecretUserAPIView(APIView):
         )
 
 
-
 class SecretUserLoginAPIView(APIView):
     authentication_classes = []
     permission_classes = [AllowAny]
@@ -18322,7 +18321,10 @@ def get_secret_user_from_session(request):
     return secret_user
 
 
+from django.db.models import Q
+
 def get_secret_user_properties(request):
+
     secret_user = get_secret_user_from_session(request)
 
     if not secret_user:
@@ -18332,12 +18334,16 @@ def get_secret_user_properties(request):
         agent_id=secret_user.agent_id,
         secret=True,
         deleted=False
+    ).filter(
+        Q(secret_users=secret_user) |
+        Q(secret_users__isnull=True)
     ).select_related(
         "agent"
     ).prefetch_related(
         "images",
-        "amenities"
-    ).order_by("-id")
+        "amenities",
+        "secret_users"
+    ).distinct().order_by("-created_at")
 
 class SecretUserPropertyListAPIView(APIView):
 
@@ -18611,6 +18617,77 @@ class SecretUserPropertyDetailAPIView(APIView):
             status=status.HTTP_200_OK
         )
 
+# class TogglePropertySecretAPIView(APIView):
+
+#     authentication_classes = [AgentJWTAuthentication]
+#     permission_classes = [IsAuthenticated]
+
+#     def post(self, request, property_id):
+
+#         agent = request.user
+
+#         if not agent.is_company_agent:
+#             return Response(
+#                 {
+#                     "error": "Only company agents can manage secret properties."
+#                 },
+#                 status=status.HTTP_403_FORBIDDEN
+#             )
+
+#         property_obj = AgentProperty.objects.filter(
+#             id=property_id,
+#             agent=agent,
+#             deleted=False
+#         ).first()
+
+#         if not property_obj:
+#             return Response(
+#                 {"error": "Property not found."},
+#                 status=status.HTTP_404_NOT_FOUND
+#             )
+
+#         secret_value = request.data.get("secret")
+
+#         if isinstance(secret_value, bool):
+#             pass
+#         elif isinstance(secret_value, str):
+#             secret_value = secret_value.strip().lower()
+
+#             if secret_value == "true":
+#                 secret_value = True
+#             elif secret_value == "false":
+#                 secret_value = False
+#             else:
+#                 return Response(
+#                     {"error": "The secret field must be true or false."},
+#                     status=status.HTTP_400_BAD_REQUEST
+#                 )
+#         else:
+#             return Response(
+#                 {"error": "The secret field must be true or false."},
+#                 status=status.HTTP_400_BAD_REQUEST
+#             )
+
+#         property_obj.secret = secret_value
+#         property_obj.save(update_fields=["secret"])
+
+#         return Response(
+#             {
+#                 "message": (
+#                     "Property marked as secret."
+#                     if property_obj.secret
+#                     else "Property marked as public."
+#                 ),
+#                 "property_id": str(property_obj.id),
+#                 "secret": property_obj.secret
+#             },
+#             status=status.HTTP_200_OK
+#         )
+
+
+
+import json
+
 class TogglePropertySecretAPIView(APIView):
 
     authentication_classes = [AgentJWTAuthentication]
@@ -18640,11 +18717,10 @@ class TogglePropertySecretAPIView(APIView):
                 status=status.HTTP_404_NOT_FOUND
             )
 
+        # Validate secret value
         secret_value = request.data.get("secret")
 
-        if isinstance(secret_value, bool):
-            pass
-        elif isinstance(secret_value, str):
+        if isinstance(secret_value, str):
             secret_value = secret_value.strip().lower()
 
             if secret_value == "true":
@@ -18656,27 +18732,127 @@ class TogglePropertySecretAPIView(APIView):
                     {"error": "The secret field must be true or false."},
                     status=status.HTTP_400_BAD_REQUEST
                 )
-        else:
+
+        elif not isinstance(secret_value, bool):
             return Response(
                 {"error": "The secret field must be true or false."},
                 status=status.HTTP_400_BAD_REQUEST
             )
 
+        # Get selected secret usernames
+        secret_usernames = request.data.get("secret_usernames", [])
+
+        if secret_usernames is None or secret_usernames == "":
+            secret_usernames = []
+
+        # Convert JSON string into Python list
+        if isinstance(secret_usernames, str):
+            try:
+                secret_usernames = json.loads(secret_usernames)
+            except json.JSONDecodeError:
+                return Response(
+                    {
+                        "error": "Invalid secret_usernames format."
+                    },
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
+        # Validate list
+        if not isinstance(secret_usernames, list) or not all(
+            isinstance(name, str) and name.strip()
+            for name in secret_usernames
+        ):
+            return Response(
+                {
+                    "error": "secret_usernames must be a list of valid usernames."
+                },
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        if not secret_value and secret_usernames:
+            return Response(
+                {
+                    "error": "Secret usernames cannot be assigned when the property is public."
+                },
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        # Fetch secret users belonging to this agent
+        secret_users = SecretUser.objects.filter(
+            agent=agent
+        )
+
+        if secret_value:
+
+            if secret_usernames:
+
+                selected_names = [name.strip() for name in secret_usernames]
+
+                # Case-insensitive username matching
+                from django.db.models import Q
+
+                username_filter = Q()
+
+                for username in selected_names:
+                    username_filter |= Q(username__iexact=username)
+
+                selected_users = secret_users.filter(username_filter)
+
+                found_usernames = {
+                    username.lower()
+                    for username in selected_users.values_list(
+                        "username", flat=True
+                    )
+                }
+
+                missing_usernames = [
+                    username for username in selected_names
+                    if username.lower() not in found_usernames
+                ]
+
+                if missing_usernames:
+                    return Response(
+                        {
+                            "error": "Some secret users were not found.",
+                            "missing_usernames": missing_usernames
+                        },
+                        status=status.HTTP_404_NOT_FOUND
+                    )
+
+            else:
+                # No usernames passed: assign all secret users
+                selected_users = secret_users
+
+        else:
+            selected_users = SecretUser.objects.none()
+
+        # Save property and secret-user assignments
         property_obj.secret = secret_value
         property_obj.save(update_fields=["secret"])
+
+        # Update ManyToMany relationship
+        property_obj.secret_users.set(selected_users)
 
         return Response(
             {
                 "message": (
-                    "Property marked as secret."
+                    "Property marked as secret successfully."
                     if property_obj.secret
-                    else "Property marked as public."
+                    else "Property marked as public successfully."
                 ),
                 "property_id": str(property_obj.id),
-                "secret": property_obj.secret
+                "secret": property_obj.secret,
+                "secret_users": [
+                    {
+                        "id": str(user.id),
+                        "username": user.username
+                    }
+                    for user in selected_users
+                ]
             },
             status=status.HTTP_200_OK
         )
+
 
 
 class AgentPropertySecretAPIView(APIView):

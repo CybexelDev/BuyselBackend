@@ -1007,6 +1007,12 @@ class AgentProperty(models.Model):
 
     secret = models.BooleanField(default=False)
 
+    secret_users = models.ManyToManyField(
+        "agents.SecretUser",
+        blank=True,
+        related_name="secret_properties"
+    )
+
     deleted = models.BooleanField(
         default=False,
         db_index=True
